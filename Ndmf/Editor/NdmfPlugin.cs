@@ -6,6 +6,7 @@ using nadena.dev.ndmf;
 using nadena.dev.ndmf.preview;
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Pool;
@@ -48,7 +49,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                     var meshiaCascadingMeshSimplifiers = context.AvatarRootObject.GetComponentsInChildren<MeshiaCascadingAvatarMeshSimplifier>(true);
 #endif
 
-                    using (ListPool<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? preserveBorderEdgesBoneIndices, Mesh Destination)>.Get(out var parameters))
+                    using (ListPool<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? preserveBorderEdgesBoneIndices, IReadOnlyList<SimplificationBox>? SimplificationBoxes, Mesh Destination)>.Get(out var parameters))
                     {
                         foreach (var meshiaMeshSimplifier in meshiaMeshSimplifiers)
                         {
@@ -56,7 +57,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                             {
                                 var sourceMesh = RendererUtility.GetRequiredMesh(renderer);
                                 Mesh simplifiedMesh = new();
-                                parameters.Add((sourceMesh, meshiaMeshSimplifier.target, meshiaMeshSimplifier.options, null, simplifiedMesh));
+                                parameters.Add((sourceMesh, meshiaMeshSimplifier.target, meshiaMeshSimplifier.options, null, meshiaMeshSimplifier.GetSimplificationBoxes(), simplifiedMesh));
                             }
                         }
 #if ENABLE_MODULAR_AVATAR
@@ -72,7 +73,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
 
                                 var preserveBorderEdgesBoneIndices = MeshiaCascadingAvatarMeshSimplifier.GetPreserveBorderEdgesBoneIndices(context.AvatarRootObject, meshiaCascadingMeshSimplifier, entry);
 
-                                parameters.Add((mesh, target, entry.Options, preserveBorderEdgesBoneIndices, simplifiedMesh));
+                                parameters.Add((mesh, target, entry.Options, preserveBorderEdgesBoneIndices, null, simplifiedMesh));
                             }
                         }
 
@@ -86,7 +87,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                             {
                                 if(meshiaMeshSimplifier.enabled && meshiaMeshSimplifier.TryGetComponent<Renderer>(out var renderer))
                                 {
-                                    var (mesh, target, options, _, simplifiedMesh) = parameters[i++];
+                                    var (mesh, target, options, _, _, simplifiedMesh) = parameters[i++];
                                     if (context.AssetContainer != null)
                                     {
                                         AssetDatabase.AddObjectToAsset(simplifiedMesh, context.AssetContainer);
@@ -107,7 +108,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                                 {
                                     if (!cascadingTarget.IsValid(meshiaCascadingMeshSimplifier) || !cascadingTarget.Enabled) continue;
                                     var renderer = cascadingTarget.GetTargetRenderer(meshiaCascadingMeshSimplifier)!;
-                                    var (mesh, target, options, _, simplifiedMesh) = parameters[i++];
+                                    var (mesh, target, options, _, _, simplifiedMesh) = parameters[i++];
                                     if (context.AssetContainer != null)
                                     {
                                         AssetDatabase.AddObjectToAsset(simplifiedMesh, context.AssetContainer);

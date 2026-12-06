@@ -1,3 +1,5 @@
+#nullable enable
+using System.Collections.Generic;
 using UnityEngine;
 
 
@@ -19,6 +21,8 @@ namespace Meshia.MeshSimplification.Ndmf
         public MeshSimplifierOptions options = MeshSimplifierOptions.Default;
 
         void Start() { } // To show enabled checkbox in inspector
+
+        internal virtual IReadOnlyList<SimplificationBox>? GetSimplificationBoxes() => null;
     }
 
 }

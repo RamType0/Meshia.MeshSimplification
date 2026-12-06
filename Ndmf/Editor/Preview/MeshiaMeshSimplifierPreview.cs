@@ -1,6 +1,8 @@
 #nullable enable
 
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using nadena.dev.ndmf.preview;
@@ -25,6 +27,16 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
             var target = context.Observe(ndmfMeshSimplifier, ndmfMeshSimplifier => ndmfMeshSimplifier.target, (x, y) => x == y);
             var options = context.Observe(ndmfMeshSimplifier, ndmfMeshSimplifier => ndmfMeshSimplifier.options, (x, y) => x == y);
             return (target, options, null);
+        }
+
+        protected override IReadOnlyList<SimplificationBox>? QuerySimplificationBoxes(ComputeContext context, RenderGroup group, Renderer original, Renderer proxy)
+        {
+            var ndmfMeshSimplifier = original.GetComponent<MeshiaMeshSimplifier>();
+            return context.Observe(
+                ndmfMeshSimplifier,
+                simplifier => simplifier.GetSimplificationBoxes() is { Count: > 0 } boxes ? boxes.ToArray() : Array.Empty<SimplificationBox>(),
+                (x, y) => x.SequenceEqual(y)
+            );
         }
     }
 }

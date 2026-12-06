@@ -42,11 +42,12 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
             var proxyMesh = RendererUtility.GetRequiredMesh(proxy);
 
             var (target, options, preserveBorderEdgesBoneIndices) = QueryTarget(context, group, original, proxy);
+            var simplificationBoxes = QuerySimplificationBoxes(context, group, original, proxy);
 
             Mesh simplifiedMesh = new();
             try
             {
-                await EditorMeshSimplifier.SimplifyAsync(proxyMesh, target, options, preserveBorderEdgesBoneIndices, simplifiedMesh);
+                await EditorMeshSimplifier.SimplifyAsync(proxyMesh, target, options, preserveBorderEdgesBoneIndices, simplificationBoxes, simplifiedMesh);
             }
             catch (Exception)
             {
@@ -60,6 +61,8 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
         }
 
         protected abstract (MeshSimplificationTarget, MeshSimplifierOptions, BitArray?) QueryTarget(ComputeContext context, RenderGroup group, Renderer original, Renderer proxy);
+
+        protected virtual IReadOnlyList<SimplificationBox>? QuerySimplificationBoxes(ComputeContext context, RenderGroup group, Renderer original, Renderer proxy) => null;
     }
 
     internal class NdmfMeshSimplifierPreviewNode : IRenderFilterNode
