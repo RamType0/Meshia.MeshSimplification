@@ -12,6 +12,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
+        public NativeBitArray VertexIsProtectedBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public NativeArray<float3> TriangleNormals;
         public bool PreserveBorderEdges;
@@ -21,6 +22,7 @@ namespace Meshia.MeshSimplification
         {
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+            VertexIsProtectedBits = VertexIsProtectedBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             VertexBoneCount = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
             PreserveBorderEdges = PreserveBorderEdges,

@@ -51,7 +51,10 @@ namespace Meshia.MeshSimplification
 
         NativeBitArray VertexIsDiscardedBits;
         NativeBitArray VertexIsBorderEdgeBits;
+        NativeBitArray VertexIsProtectedBits;
         NativeBitArray TriangleIsDiscardedBits;
+
+        NativeList<SimplificationBox> SimplificationBoxes;
 
         NativeHashSet<int2> SmartLinks;
 
@@ -81,7 +84,7 @@ namespace Meshia.MeshSimplification
         public static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination)
             => Simplify(mesh, target, options, preserveBorderEdgesBoneIndices, destination, false);
 
-        internal static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination, bool useMeshUtility)
+        internal static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination, bool useMeshUtility, IReadOnlyList<SimplificationBox>? simplificationBoxes = null)
         {
             Allocator allocator = Unity.Collections.Allocator.TempJob;
             var originalMeshDataArray = AcquireReadOnlyMeshData(mesh, useMeshUtility);
@@ -89,6 +92,7 @@ namespace Meshia.MeshSimplification
             var blendShapes = BlendShapeData.GetMeshBlendShapes(mesh, allocator);
 
             var meshSimplifier = new MeshSimplifier(allocator);
+            meshSimplifier.SetSimplificationBoxes(simplificationBoxes);
 
             NativeBitArray nativePreserveBorderEdgesBoneIndices = new(preserveBorderEdgesBoneIndices?.Length ?? 0, allocator, NativeArrayOptions.UninitializedMemory);
             if (preserveBorderEdgesBoneIndices is not null)
@@ -133,6 +137,9 @@ namespace Meshia.MeshSimplification
             => SimplifyBatch(parameters, false);
 
         internal static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? PreserveBorderEdgesBoneIndices, Mesh Destination)> parameters, bool useMeshUtility)
+            => SimplifyBatch(parameters.Select(p => (p.Mesh, p.Target, p.Options, p.PreserveBorderEdgesBoneIndices, (IReadOnlyList<SimplificationBox>?)null, p.Destination)).ToList(), useMeshUtility);
+
+        internal static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? PreserveBorderEdgesBoneIndices, IReadOnlyList<SimplificationBox>? SimplificationBoxes, Mesh Destination)> parameters, bool useMeshUtility)
         {
             Allocator allocator = Unity.Collections.Allocator.TempJob;
 
@@ -154,11 +161,12 @@ namespace Meshia.MeshSimplification
 
                 for (int i = 0; i < parameters.Count; i++)
                 {
-                    var (mesh, target, options, preserveBorderEdgesBoneIndices, destination) = parameters[i];
+                    var (mesh, target, options, preserveBorderEdgesBoneIndices, simplificationBoxes, destination) = parameters[i];
                     var originalMeshData = originalMeshDataArray[i];
                     var blendShapes = BlendShapeData.GetMeshBlendShapes(mesh, allocator);
                     blendShapesList[i] = blendShapes;
                     var meshSimplifier = new MeshSimplifier(allocator);
+                    meshSimplifier.SetSimplificationBoxes(simplificationBoxes);
                     NativeBitArray nativePreserveBorderEdgesBoneIndices = new(preserveBorderEdgesBoneIndices?.Length ?? 0, allocator, NativeArrayOptions.UninitializedMemory);
                     if (preserveBorderEdgesBoneIndices is not null)
                     {
@@ -226,7 +234,7 @@ namespace Meshia.MeshSimplification
         public static Task SimplifyAsync(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination, CancellationToken cancellationToken = default)
             => SimplifyAsync(mesh, target, options, preserveBorderEdgesBoneIndices, destination, false, cancellationToken);
 
-        internal static async Task SimplifyAsync(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination, bool useMeshUtility, CancellationToken cancellationToken = default)
+        internal static async Task SimplifyAsync(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination, bool useMeshUtility, CancellationToken cancellationToken = default, IReadOnlyList<SimplificationBox>? simplificationBoxes = null)
         {
             Allocator allocator = Unity.Collections.Allocator.Persistent;
             var originalMeshDataArray = AcquireReadOnlyMeshData(mesh, useMeshUtility);
@@ -234,6 +242,7 @@ namespace Meshia.MeshSimplification
             var blendShapes = BlendShapeData.GetMeshBlendShapes(mesh, allocator);
 
             var meshSimplifier = new MeshSimplifier(allocator);
+            meshSimplifier.SetSimplificationBoxes(simplificationBoxes);
 
             NativeBitArray nativePreserveBorderEdgesBoneIndices = new(preserveBorderEdgesBoneIndices?.Length ?? 0, allocator, NativeArrayOptions.UninitializedMemory);
             if(preserveBorderEdgesBoneIndices is not null)
@@ -411,7 +420,10 @@ namespace Meshia.MeshSimplification
 
             VertexIsDiscardedBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
             VertexIsBorderEdgeBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
+            VertexIsProtectedBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
             TriangleIsDiscardedBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
+
+            SimplificationBoxes = new(allocator);
 
             SmartLinks = new(0, allocator);
 
@@ -420,6 +432,18 @@ namespace Meshia.MeshSimplification
 
             Allocator = allocator;
 
+        }
+
+        internal void SetSimplificationBoxes(IReadOnlyList<SimplificationBox>? boxes)
+        {
+            SimplificationBoxes.Clear();
+            if (boxes != null)
+            {
+                for (int i = 0; i < boxes.Count; i++)
+                {
+                    SimplificationBoxes.Add(boxes[i]);
+                }
+            }
         }
 
         /// <summary>
@@ -514,6 +538,7 @@ namespace Meshia.MeshSimplification
             var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
 
             var constructVertexIsBorderEdgeBits = ScheduleInitializeVertexIsBorderEdgeBits(meshData, edges, dependency, constructEdges);
+            var constructVertexIsProtectedBits = ScheduleInitializeVertexIsProtectedBits(constructVertexPositionBuffer, constructTriangles);
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
@@ -523,7 +548,7 @@ namespace Meshia.MeshSimplification
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
+            var constructVertexMerges = ScheduleInitializeVertexMerges(mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructVertexIsProtectedBits, constructMergePairs);
 
             mergePairs.Dispose(constructVertexMerges);
 
@@ -563,6 +588,7 @@ namespace Meshia.MeshSimplification
 
                 constructVertexIsDiscardedBits,
                 constructVertexIsBorderEdgeBits,
+                constructVertexIsProtectedBits,
 
                 collectSmartLinks,
                 constructVertexMerges,
@@ -632,6 +658,7 @@ namespace Meshia.MeshSimplification
                 DiscardedTriangle = TriangleIsDiscardedBits,
                 DiscardedVertex = VertexIsDiscardedBits,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                VertexIsProtectedBits = VertexIsProtectedBits,
                 Options = Options,
                 VertexMerges = VertexMerges,
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
@@ -718,7 +745,9 @@ namespace Meshia.MeshSimplification
                 VertexIsDiscardedBits.Dispose(inputDeps),
 
                 VertexIsBorderEdgeBits.Dispose(inputDeps),
+                VertexIsProtectedBits.Dispose(inputDeps),
                 TriangleIsDiscardedBits.Dispose (inputDeps),
+                SimplificationBoxes.Dispose(inputDeps),
                 SmartLinks.Dispose(inputDeps),
                 VertexMerges.Dispose(inputDeps),
             }.CombineDependencies();
@@ -756,7 +785,9 @@ namespace Meshia.MeshSimplification
             VertexIsDiscardedBits.Dispose();
 
             VertexIsBorderEdgeBits.Dispose();
+            VertexIsProtectedBits.Dispose();
             TriangleIsDiscardedBits.Dispose();
+            SimplificationBoxes.Dispose();
             SmartLinks.Dispose();
             VertexMerges.Dispose();
         }
@@ -954,6 +985,17 @@ namespace Meshia.MeshSimplification
             }.Schedule(JobHandle.CombineDependencies(meshDependency, edgesDependency));
         }
 
+        JobHandle ScheduleInitializeVertexIsProtectedBits(JobHandle vertexPositionBufferDependency, JobHandle trianglesDependency)
+        {
+            return new MarkBoxProtectedVerticesJob
+            {
+                VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
+                Triangles = Triangles.AsDeferredJobArray(),
+                SimplificationBoxes = SimplificationBoxes.AsDeferredJobArray(),
+                VertexIsProtectedBits = VertexIsProtectedBits,
+            }.Schedule(JobHandle.CombineDependencies(vertexPositionBufferDependency, trianglesDependency));
+        }
+
 
         JobHandle ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(
             Mesh.MeshData mesh,
@@ -1046,6 +1088,7 @@ namespace Meshia.MeshSimplification
             JobHandle triangleNormalsDependency,
             JobHandle vertexContainingTrianglesDependency,
             JobHandle vertexIsBorderEdgeBitsDependency,
+            JobHandle vertexIsProtectedBitsDependency,
             JobHandle edgesDependency)
         {
             NativeList<VertexMerge> unorderedDirtyVertexMerges = new(Allocator);
@@ -1062,6 +1105,7 @@ namespace Meshia.MeshSimplification
                 TriangleNormals = TriangleNormals.AsDeferredJobArray(),
                 VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                VertexIsProtectedBits = VertexIsProtectedBits,
                 Edges = edges.AsDeferredJobArray(),
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
                 
@@ -1078,6 +1122,7 @@ namespace Meshia.MeshSimplification
                 triangleNormalsDependency,
                 vertexContainingTrianglesDependency,
                 vertexIsBorderEdgeBitsDependency,
+                vertexIsProtectedBitsDependency,
                 edgesDependency,
                 initializeVertexMergesJob,
             }.CombineDependencies());

@@ -19,10 +19,16 @@ namespace Meshia.MeshSimplification.Editor
         public static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination)
             => MeshSimplifier.Simplify(mesh, target, options, preserveBorderEdgesBoneIndices, destination, useMeshUtility: true);
 
+        public static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, IReadOnlyList<SimplificationBox>? simplificationBoxes, Mesh destination)
+            => MeshSimplifier.Simplify(mesh, target, options, preserveBorderEdgesBoneIndices, destination, useMeshUtility: true, simplificationBoxes: simplificationBoxes);
+
         public static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, Mesh Destination)> parameters)
             => SimplifyBatch(parameters.Select<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, Mesh Destination), (Mesh, MeshSimplificationTarget, MeshSimplifierOptions, BitArray?, Mesh)>(p => (p.Mesh, p.Target, p.Options, null, p.Destination)).ToList());
 
         public static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? PreserveBorderEdgesBoneIndices, Mesh Destination)> parameters)
+            => MeshSimplifier.SimplifyBatch(parameters, useMeshUtility: true);
+
+        public static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? PreserveBorderEdgesBoneIndices, IReadOnlyList<SimplificationBox>? SimplificationBoxes, Mesh Destination)> parameters)
             => MeshSimplifier.SimplifyBatch(parameters, useMeshUtility: true);
 
         public static Task SimplifyAsync(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, Mesh destination, CancellationToken cancellationToken = default)
@@ -30,5 +36,8 @@ namespace Meshia.MeshSimplification.Editor
 
         public static Task SimplifyAsync(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, Mesh destination, CancellationToken cancellationToken = default)
             => MeshSimplifier.SimplifyAsync(mesh, target, options, preserveBorderEdgesBoneIndices, destination, useMeshUtility: true, cancellationToken: cancellationToken);
+
+        public static Task SimplifyAsync(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, BitArray? preserveBorderEdgesBoneIndices, IReadOnlyList<SimplificationBox>? simplificationBoxes, Mesh destination, CancellationToken cancellationToken = default)
+            => MeshSimplifier.SimplifyAsync(mesh, target, options, preserveBorderEdgesBoneIndices, destination, useMeshUtility: true, cancellationToken: cancellationToken, simplificationBoxes: simplificationBoxes);
     }
 }

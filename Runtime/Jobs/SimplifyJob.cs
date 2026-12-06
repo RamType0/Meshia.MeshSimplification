@@ -56,6 +56,7 @@ namespace Meshia.MeshSimplification
         public NativeBitArray DiscardedVertex;
 
         public NativeBitArray DiscardedTriangle;
+        public NativeBitArray VertexIsProtectedBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
 
         public NativeArray<float3> TriangleNormals;
@@ -76,6 +77,7 @@ namespace Meshia.MeshSimplification
             VertexContainingTriangles = VertexContainingTriangles,
 
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+            VertexIsProtectedBits = VertexIsProtectedBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
@@ -86,6 +88,7 @@ namespace Meshia.MeshSimplification
         {
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+            VertexIsProtectedBits = VertexIsProtectedBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             VertexBoneCount = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
             PreserveBorderEdges = Options.PreserveBorderEdges,
@@ -780,11 +783,16 @@ namespace Meshia.MeshSimplification
     {
         public NativeArray<uint> VertexBlendIndicesBuffer;
         public NativeBitArray VertexIsBorderEdgeBits;
+        public NativeBitArray VertexIsProtectedBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public int VertexBoneCount;
         public bool PreserveBorderEdges;
         public readonly bool IsPreserved(int vertexIndex)
         {
+            if (VertexIsProtectedBits.Length > 0 && VertexIsProtectedBits.IsSet(vertexIndex))
+            {
+                return true;
+            }
             if (VertexIsBorderEdgeBits.IsSet(vertexIndex))
             {
                 if (PreserveBorderEdges)

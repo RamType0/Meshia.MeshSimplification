@@ -18,6 +18,8 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeBitArray VertexIsBorderEdgeBits;
         [ReadOnly]
+        public NativeBitArray VertexIsProtectedBits;
+        [ReadOnly]
         public NativeArray<int2> Edges;
         [ReadOnly]
         public NativeArray<uint> VertexBlendIndicesBuffer;
@@ -36,6 +38,7 @@ namespace Meshia.MeshSimplification
                 VertexErrorQuadrics = VertexErrorQuadrics,
                 VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                VertexIsProtectedBits = VertexIsProtectedBits,
                 TriangleNormals = TriangleNormals,
                 PreserveBorderEdges = PreserveBorderEdges,
                 PreserveSurfaceCurvature = PreserveSurfaceCurvature,
