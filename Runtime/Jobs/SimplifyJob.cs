@@ -79,6 +79,8 @@ namespace Meshia.MeshSimplification
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
+            VertexBlendWeightBuffer = VertexBlendWeightBuffer,
+            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
 
         };
 

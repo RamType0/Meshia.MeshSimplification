@@ -523,7 +523,7 @@ namespace Meshia.MeshSimplification
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
+            var constructVertexMerges = ScheduleInitializeVertexMerges(mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
 
             mergePairs.Dispose(constructVertexMerges);
 
@@ -1041,6 +1041,7 @@ namespace Meshia.MeshSimplification
             NativeList<int2> edges,
             NativeBitArray preserveBorderEdgesBoneIndices,
             JobHandle vertexPositionBufferDependency,
+            JobHandle vertexBlendWeightBufferDependency,
             JobHandle vertexBlendIndicesBufferDependency,
             JobHandle vertexErrorQuadricsDependency,
             JobHandle triangleNormalsDependency,
@@ -1067,12 +1068,15 @@ namespace Meshia.MeshSimplification
                 
                 PreserveBorderEdges = Options.PreserveBorderEdges,
                 PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
+                BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+                VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
             }.Schedule(edges, JobsUtility.CacheLineSize,
             stackalloc[]
             {
                 vertexPositionBufferDependency,
+                vertexBlendWeightBufferDependency,
                 vertexBlendIndicesBufferDependency,
                 vertexErrorQuadricsDependency,
                 triangleNormalsDependency,

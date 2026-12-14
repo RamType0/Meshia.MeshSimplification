@@ -9,6 +9,8 @@ namespace Meshia.MeshSimplification
     {
         public NativeArray<float3> VertexPositionBuffer;
         public NativeArray<uint> VertexBlendIndicesBuffer;
+        public NativeArray<float> VertexBlendWeightBuffer;
+        public float BoneWeightDifferenceCost;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -123,10 +125,75 @@ namespace Meshia.MeshSimplification
                 var curvatureError = PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
 
                 cost = vertexError + curvatureError;
+                cost += ComputeBoneWeightCost(vertices);
                 return true;
             }
 
         }
+        internal float ComputeBoneWeightCost(int2 vertices)
+        {
+            if (!(BoneWeightDifferenceCost > 0 && math.isfinite(BoneWeightDifferenceCost)) ||
+                VertexBlendWeightBuffer.Length == 0 ||
+                VertexBlendWeightBuffer.Length != VertexBlendIndicesBuffer.Length)
+                return 0;
+
+            var dimension = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
+            var startX = vertices.x * dimension;
+            var startY = vertices.y * dimension;
+            var sumX = SumWeights(startX, dimension);
+            var sumY = SumWeights(startY, dimension);
+
+            // Without two valid distributions, there is no weight transition to measure.
+            if (!(sumX > 0 && sumY > 0 && math.isfinite(sumX) && math.isfinite(sumY)))
+                return 0;
+
+            // For normalized distributions, half the L1 distance is 1 minus their overlap.
+            // Count each ID once, ignoring zero-weight slots; slot order is irrelevant.
+            var overlap = 0f;
+            for (var i = startX; i < startX + dimension; i++)
+            {
+                if (!IsFirstPositiveInfluence(startX, i))
+                    continue;
+
+                var bone = VertexBlendIndicesBuffer[i];
+                var weightX = SumBoneWeights(i, startX + dimension, bone) / sumX;
+                var weightY = SumBoneWeights(startY, startY + dimension, bone) / sumY;
+                overlap += math.min(weightX, weightY);
+            }
+            var distance = math.saturate(1f - overlap);
+            return BoneWeightDifferenceCost * (distance * distance);
+        }
+
+        float SumWeights(int start, int dimension)
+        {
+            var sum = 0f;
+            for (var i = start; i < start + dimension; i++)
+                if (VertexBlendWeightBuffer[i] > 0)
+                    sum += VertexBlendWeightBuffer[i];
+            return sum;
+        }
+
+        bool IsFirstPositiveInfluence(int start, int index)
+        {
+            if (!(VertexBlendWeightBuffer[index] > 0))
+                return false;
+
+            var bone = VertexBlendIndicesBuffer[index];
+            for (var i = start; i < index; i++)
+                if (VertexBlendWeightBuffer[i] > 0 && VertexBlendIndicesBuffer[i] == bone)
+                    return false;
+            return true;
+        }
+
+        float SumBoneWeights(int start, int end, uint bone)
+        {
+            var sum = 0f;
+            for (var i = start; i < end; i++)
+                if (VertexBlendWeightBuffer[i] > 0 && VertexBlendIndicesBuffer[i] == bone)
+                    sum += VertexBlendWeightBuffer[i];
+            return sum;
+        }
+
         float ComputeCurvatureError(int2 vertices)
         {
 

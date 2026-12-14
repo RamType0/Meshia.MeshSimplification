@@ -16,6 +16,12 @@ msgstr "なだらかな曲面を保持"
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveSurfaceCurvature.tooltip"
 msgstr "なだらかな曲面を保持する処理を用いるようにしますが、結果が悪化する場合もあります。"
 
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.label"
+msgstr "ボーンウェイト差のコスト"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.tooltip"
+msgstr "ボーンウェイトの切り替わりをまたぐ縮約を後回しにします。0で無効になります。"
+
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.label"
 msgstr "重心座標系補間を使用する"
 

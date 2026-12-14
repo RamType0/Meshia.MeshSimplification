@@ -14,6 +14,7 @@ namespace Meshia.MeshSimplification
         {
             PreserveBorderEdges = false,
             PreserveSurfaceCurvature = false,
+            BoneWeightDifferenceCost = 0.0005f,
             UseBarycentricCoordinateInterpolation = false,
             MinNormalDot = 0.2f,
             EnableSmartLink = true,
@@ -29,6 +30,12 @@ namespace Meshia.MeshSimplification
         [Tooltip("If you want to suppress hole generation during simplification, enable this option.")]
         public bool PreserveBorderEdges;
         public bool PreserveSurfaceCurvature;
+        /// <summary>
+        /// Add this coefficient times the squared bone-weight distance to the merge cost.
+        /// Use zero to disable. The coefficient is in merge-cost units.
+        /// </summary>
+        [Min(0)]
+        public float BoneWeightDifferenceCost;
         /// <summary>
         /// If you find that the texture is distorted, try toggling this option.
         /// </summary>
@@ -67,6 +74,7 @@ namespace Meshia.MeshSimplification
         {
             return PreserveBorderEdges == other.PreserveBorderEdges &&
                    PreserveSurfaceCurvature == other.PreserveSurfaceCurvature &&
+                   BoneWeightDifferenceCost.Equals(other.BoneWeightDifferenceCost) &&
                    UseBarycentricCoordinateInterpolation == other.UseBarycentricCoordinateInterpolation &&
                    EnableSmartLink == other.EnableSmartLink &&
                    MinNormalDot == other.MinNormalDot &&
@@ -78,7 +86,7 @@ namespace Meshia.MeshSimplification
 
         public readonly override int GetHashCode()
         {
-            return HashCode.Combine(PreserveBorderEdges, PreserveSurfaceCurvature, MinNormalDot);
+            return HashCode.Combine(PreserveBorderEdges, PreserveSurfaceCurvature, MinNormalDot, BoneWeightDifferenceCost);
         }
 
         public static bool operator ==(MeshSimplifierOptions left, MeshSimplifierOptions right)

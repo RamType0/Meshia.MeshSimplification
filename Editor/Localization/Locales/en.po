@@ -16,6 +16,12 @@ msgstr "Preserve Surface Curvature"
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveSurfaceCurvature.tooltip"
 msgstr "Use a process that preserves gently curved surfaces, but sometimes the results can be worse."
 
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.label"
+msgstr "Bone Weight Difference Cost"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.tooltip"
+msgstr "Delay merges across bone-weight transitions. Zero disables this cost."
+
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.label"
 msgstr "Use Barycentric Coordinate Interpolation"
 

@@ -2,6 +2,7 @@
     <ui:DropdownField label="Language" name="LanguagePicker" />
     <ui:Toggle label="Preserve Border Edges" binding-path="PreserveBorderEdges" />
     <ui:Toggle label="Preserve Surface Curvature" binding-path="PreserveSurfaceCurvature" />
+    <ui:FloatField label="Bone Weight Difference Cost" binding-path="BoneWeightDifferenceCost" />
     <ui:Toggle label="Use Barycentric Coordinate Interpolation" binding-path="UseBarycentricCoordinateInterpolation" />
     <ui:Slider label="Min Normal Dot" high-value="1" binding-path="MinNormalDot" low-value="-1" show-input-field="true" />
     <ui:Toggle label="Enable Smart Link" binding-path="EnableSmartLink" value="true" name="EnableSmartLinkToggle" />
