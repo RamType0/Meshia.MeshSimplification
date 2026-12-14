@@ -33,6 +33,46 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(indices.AsArray().ToArray(), Is.EqualTo(new uint[] { 7, 7, 4, 7, 9, 9, 4, 9 }));
         }
 
+        [TestCase(0f, .5f, .5f, 0f)]
+        [TestCase(.5f, .625f, .25f, .125f)]
+        [TestCase(1f, .75f, .25f, 0f)]
+        public void MergeMatchesOnlyPositiveInfluences(float lerp, float first, float second, float third)
+        {
+            using var positions = new NativeArray<float3>(2, Allocator.Temp);
+            using var indices = new NativeArray<uint>(new uint[] { 7, 7, 8, 7, 7, 9 }, Allocator.Temp);
+            using var weights = new NativeArray<float>(new[] { 0f, .5f, .5f, 0f, .75f, .25f }, Allocator.Temp);
+
+            new SimplifyJob
+            {
+                VertexPositionBuffer = positions,
+                VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights,
+            }.MergeBlendWeightAndIndices(0, 1, lerp);
+
+            Assert.That(weights.ToArray(), Is.EqualTo(new[] { first, second, third, 0f, .75f, .25f }));
+            Assert.That(indices[0], Is.EqualTo(7u));
+            Assert.That(indices[1], Is.EqualTo(lerp < 1f ? 8u : 9u));
+            if (third > 0f)
+                Assert.That(indices[2], Is.EqualTo(9u));
+        }
+
+        [Test]
+        public void MergeLeavesAllZeroInfluencesUnnormalized()
+        {
+            using var positions = new NativeArray<float3>(2, Allocator.Temp);
+            using var indices = new NativeArray<uint>(new uint[] { 7, 7, 7, 7 }, Allocator.Temp);
+            using var weights = new NativeArray<float>(4, Allocator.Temp);
+
+            new SimplifyJob
+            {
+                VertexPositionBuffer = positions,
+                VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights,
+            }.MergeBlendWeightAndIndices(0, 1, .5f);
+
+            Assert.That(weights.ToArray(), Is.EqualTo(new float[4]));
+        }
+
         [Test]
         public void DifferenceUsesBoneIdsAndAddsToZeroGeometryCost()
         {
@@ -62,11 +102,11 @@ namespace Meshia.MeshSimplification.Tests
         }
 
         [Test]
-        public void DifferenceIgnoresSlotOrderPaddingAndDuplicateIds()
+        public void DifferenceIgnoresSlotOrderAndPadding()
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);
-            using var indices = new NativeArray<uint>(new uint[] { 0, 1, 1, 1, 0, 99 }, Allocator.Temp);
-            using var weights = new NativeArray<float>(new[] { 2f, 1f, 1f, .5f, .5f, 0f }, Allocator.Temp);
+            using var indices = new NativeArray<uint>(new uint[] { 1, 0, 1, 0, 1, 0 }, Allocator.Temp);
+            using var weights = new NativeArray<float>(new[] { 0f, 2f, 2f, 0f, .5f, .5f }, Allocator.Temp);
             var factory = new MergeFactory
             {
                 VertexPositionBuffer = positions,

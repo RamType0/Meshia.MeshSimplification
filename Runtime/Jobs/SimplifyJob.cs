@@ -687,7 +687,7 @@ namespace Meshia.MeshSimplification
         }
 
         [SkipLocalsInit]
-        private void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor)
+        internal void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor)
         {
             if (VertexBlendWeightBuffer.Length != 0 && VertexBlendIndicesBuffer.Length != 0)
             {
@@ -718,15 +718,20 @@ namespace Meshia.MeshSimplification
                     weightB *= lerpFactor;
                 }
 
+                // Preprocessing makes positive influences unique per vertex.
+                // Ignore padding and already consumed influences when matching IDs.
                 for (int a = 0; a < blendIndicesA.Length; a++)
                 {
+                    if (!(blendWeightsA[a] > 0f))
+                        continue;
+
                     var indexA = blendIndicesA[a];
 
                     for (int b = 0; b < blendIndicesB.Length; b++)
                     {
                         var indexB = blendIndicesB[b];
 
-                        if (indexA == indexB)
+                        if (indexA == indexB && blendWeightsB[b] > 0f)
                         {
                             ref var weightB = ref blendWeightsB[b];
 
@@ -767,11 +772,12 @@ namespace Meshia.MeshSimplification
                     mergedBlendWeightSum += weight;
                 }
 
-                var mergedBlendWeightNormalizer = math.rcp(mergedBlendWeightSum);
-
-                foreach (ref var weight in mergedBlendWeights)
+                if (mergedBlendWeightSum > 0f)
                 {
-                    weight *= mergedBlendWeightNormalizer;
+                    foreach (ref var weight in mergedBlendWeights)
+                    {
+                        weight /= mergedBlendWeightSum;
+                    }
                 }
             }
         }

@@ -157,17 +157,22 @@ namespace Meshia.MeshSimplification
                 return 0;
 
             // For normalized distributions, half the L1 distance is 1 minus their overlap.
-            // Count each ID once, ignoring zero-weight slots; slot order is irrelevant.
+            // Positive influences are unique per bone after preprocessing and each merge.
             var overlap = 0f;
             for (var i = 0; i < dimension; i++)
             {
-                if (!IsFirstPositiveInfluence(blendWeightsX, blendIndicesX, i))
+                if (!(blendWeightsX[i] > 0f))
                     continue;
 
                 var bone = blendIndicesX[i];
-                var weightX = SumBoneWeights(blendWeightsX, blendIndicesX, i, bone) / sumX;
-                var weightY = SumBoneWeights(blendWeightsY, blendIndicesY, 0, bone) / sumY;
-                overlap += math.min(weightX, weightY);
+                for (var j = 0; j < dimension; j++)
+                {
+                    if (blendIndicesY[j] == bone && blendWeightsY[j] > 0f)
+                    {
+                        overlap += math.min(blendWeightsX[i] / sumX, blendWeightsY[j] / sumY);
+                        break;
+                    }
+                }
             }
             var distance = math.saturate(1f - overlap);
             return BoneWeightDifferenceCost * (distance * distance);
@@ -178,26 +183,6 @@ namespace Meshia.MeshSimplification
             var sum = 0f;
             for (var i = 0; i < weights.Length; i++)
                 if (weights[i] > 0)
-                    sum += weights[i];
-            return sum;
-        }
-
-        static bool IsFirstPositiveInfluence(ReadOnlySpan<float> weights, ReadOnlySpan<uint> indices, int index)
-        {
-            if (!(weights[index] > 0))
-                return false;
-            var bone = indices[index];
-            for (var i = 0; i < index; i++)
-                if (weights[i] > 0 && indices[i] == bone)
-                    return false;
-            return true;
-        }
-
-        static float SumBoneWeights(ReadOnlySpan<float> weights, ReadOnlySpan<uint> indices, int start, uint bone)
-        {
-            var sum = 0f;
-            for (var i = start; i < weights.Length; i++)
-                if (weights[i] > 0 && indices[i] == bone)
                     sum += weights[i];
             return sum;
         }
