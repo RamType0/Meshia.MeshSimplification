@@ -143,8 +143,8 @@ namespace Meshia.MeshSimplification
             if (dimension <= 0)
                 return 0;
 
-            var vertexBlendWeights = VertexBlendWeightBuffer.AsSpan();
-            var vertexBlendIndices = VertexBlendIndicesBuffer.AsSpan();
+            var vertexBlendWeights = VertexBlendWeightBuffer.AsReadOnlySpan();
+            var vertexBlendIndices = VertexBlendIndicesBuffer.AsReadOnlySpan();
             var blendWeightsX = vertexBlendWeights.Slice(vertices.x * dimension, dimension);
             var blendWeightsY = vertexBlendWeights.Slice(vertices.y * dimension, dimension);
             var blendIndicesX = vertexBlendIndices.Slice(vertices.x * dimension, dimension);
