@@ -21,6 +21,9 @@ namespace Meshia.MeshSimplification
         public NativeArray<int2> Edges;
         [ReadOnly]
         public NativeArray<uint> VertexBlendIndicesBuffer;
+        [ReadOnly]
+        public NativeArray<float> VertexBlendWeightBuffer;
+        public float BoneWeightDifferenceCost;
 
         [ReadOnly]
         public NativeBitArray PreserveBorderEdgesBoneIndices;
@@ -41,6 +44,8 @@ namespace Meshia.MeshSimplification
                 PreserveSurfaceCurvature = PreserveSurfaceCurvature,
                 PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
+                VertexBlendWeightBuffer = VertexBlendWeightBuffer,
+                BoneWeightDifferenceCost = BoneWeightDifferenceCost,
             };
             var edge = Edges[index];
             VertexMerge merge;

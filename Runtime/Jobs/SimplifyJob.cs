@@ -79,6 +79,8 @@ namespace Meshia.MeshSimplification
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
+            VertexBlendWeightBuffer = VertexBlendWeightBuffer,
+            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
 
         };
 
@@ -685,7 +687,7 @@ namespace Meshia.MeshSimplification
         }
 
         [SkipLocalsInit]
-        private void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor)
+        internal void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor)
         {
             if (VertexBlendWeightBuffer.Length != 0 && VertexBlendIndicesBuffer.Length != 0)
             {
@@ -716,23 +718,35 @@ namespace Meshia.MeshSimplification
                     weightB *= lerpFactor;
                 }
 
+                // Treat NaN as an empty influence before matching or ranking weights.
+                foreach (ref var weight in blendWeightsAB)
+                {
+                    if (math.isnan(weight))
+                        weight = 0f;
+                }
+
+                // Preprocessing makes positive influences unique per vertex.
+                // Ignore padding and already consumed influences when matching IDs.
                 for (int a = 0; a < blendIndicesA.Length; a++)
                 {
+                    ref var weightA = ref blendWeightsA[a];
+                    if (!(weightA > 0f))
+                        continue;
+
                     var indexA = blendIndicesA[a];
 
                     for (int b = 0; b < blendIndicesB.Length; b++)
                     {
-                        var indexB = blendIndicesB[b];
+                        if (indexA != blendIndicesB[b])
+                            continue;
 
-                        if (indexA == indexB)
-                        {
-                            ref var weightB = ref blendWeightsB[b];
+                        ref var weightB = ref blendWeightsB[b];
+                        if (!(weightB > 0f))
+                            continue;
 
-                            blendWeightsA[a] += weightB;
-                            weightB = float.NegativeInfinity;
-
-                            break;
-                        }
+                        weightA += weightB;
+                        weightB = float.NegativeInfinity;
+                        break;
                     }
                 }
 
@@ -765,11 +779,12 @@ namespace Meshia.MeshSimplification
                     mergedBlendWeightSum += weight;
                 }
 
-                var mergedBlendWeightNormalizer = math.rcp(mergedBlendWeightSum);
-
-                foreach (ref var weight in mergedBlendWeights)
+                if (mergedBlendWeightSum > 0f)
                 {
-                    weight *= mergedBlendWeightNormalizer;
+                    foreach (ref var weight in mergedBlendWeights)
+                    {
+                        weight /= mergedBlendWeightSum;
+                    }
                 }
             }
         }

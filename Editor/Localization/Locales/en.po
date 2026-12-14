@@ -16,6 +16,12 @@ msgstr "Preserve Surface Curvature"
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveSurfaceCurvature.tooltip"
 msgstr "Use a process that preserves gently curved surfaces, but sometimes the results can be worse."
 
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.label"
+msgstr "Bone Weight Difference Cost"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.tooltip"
+msgstr "Higher values make vertices with different bone weights less likely to merge. Increase this value if joints such as elbows or knees deform poorly when bent. Set it to zero to disable this option."
+
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.label"
 msgstr "Use Barycentric Coordinate Interpolation"
 

@@ -1,4 +1,5 @@
-﻿using Unity.Burst;
+﻿using System;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
@@ -9,6 +10,8 @@ namespace Meshia.MeshSimplification
     {
         public NativeArray<float3> VertexPositionBuffer;
         public NativeArray<uint> VertexBlendIndicesBuffer;
+        public NativeArray<float> VertexBlendWeightBuffer;
+        public float BoneWeightDifferenceCost;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -123,10 +126,67 @@ namespace Meshia.MeshSimplification
                 var curvatureError = PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
 
                 cost = vertexError + curvatureError;
+                cost += ComputeBoneWeightCost(vertices);
                 return true;
             }
 
         }
+        internal float ComputeBoneWeightCost(int2 vertices)
+        {
+            if (!(BoneWeightDifferenceCost > 0 && math.isfinite(BoneWeightDifferenceCost)) ||
+                VertexPositionBuffer.Length == 0 ||
+                VertexBlendWeightBuffer.Length == 0 ||
+                VertexBlendWeightBuffer.Length != VertexBlendIndicesBuffer.Length)
+                return 0;
+
+            var dimension = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
+            if (dimension <= 0)
+                return 0;
+
+            var vertexBlendWeights = VertexBlendWeightBuffer.AsSpan();
+            var vertexBlendIndices = VertexBlendIndicesBuffer.AsSpan();
+            var blendWeightsX = vertexBlendWeights.Slice(vertices.x * dimension, dimension);
+            var blendWeightsY = vertexBlendWeights.Slice(vertices.y * dimension, dimension);
+            var blendIndicesX = vertexBlendIndices.Slice(vertices.x * dimension, dimension);
+            var blendIndicesY = vertexBlendIndices.Slice(vertices.y * dimension, dimension);
+            var sumX = SumWeights(blendWeightsX);
+            var sumY = SumWeights(blendWeightsY);
+
+            // Without two valid distributions, there is no weight transition to measure.
+            if (!(sumX > 0 && sumY > 0 && math.isfinite(sumX) && math.isfinite(sumY)))
+                return 0;
+
+            // For normalized distributions, half the L1 distance is 1 minus their overlap.
+            // Positive influences are unique per bone after preprocessing and each merge.
+            var overlap = 0f;
+            for (var i = 0; i < dimension; i++)
+            {
+                if (!(blendWeightsX[i] > 0f))
+                    continue;
+
+                var bone = blendIndicesX[i];
+                for (var j = 0; j < dimension; j++)
+                {
+                    if (blendIndicesY[j] == bone && blendWeightsY[j] > 0f)
+                    {
+                        overlap += math.min(blendWeightsX[i] / sumX, blendWeightsY[j] / sumY);
+                        break;
+                    }
+                }
+            }
+            var distance = math.saturate(1f - overlap);
+            return BoneWeightDifferenceCost * (distance * distance);
+        }
+
+        static float SumWeights(ReadOnlySpan<float> weights)
+        {
+            var sum = 0f;
+            for (var i = 0; i < weights.Length; i++)
+                if (weights[i] > 0)
+                    sum += weights[i];
+            return sum;
+        }
+
         float ComputeCurvatureError(int2 vertices)
         {
 
