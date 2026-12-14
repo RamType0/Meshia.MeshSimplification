@@ -523,6 +523,17 @@ namespace Meshia.MeshSimplification
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
+            if (options.BoneWeightDifferenceCost > 0)
+            {
+                constructVertexBlendWeightBuffer = new CombineDuplicateBoneWeightsJob
+                {
+                    VertexIsDiscardedBits = VertexIsDiscardedBits,
+                    VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
+                    VertexBlendWeightBuffer = VertexBlendWeightBuffer,
+                }.Schedule(JobHandle.CombineDependencies(constructVertexBlendWeightBuffer,
+                    constructVertexBlendIndicesBuffer, constructVertexIsDiscardedBits));
+            }
+
             var constructVertexMerges = ScheduleInitializeVertexMerges(meshData, mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
 
             mergePairs.Dispose(constructVertexMerges);

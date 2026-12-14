@@ -7,6 +7,33 @@ namespace Meshia.MeshSimplification.Tests
     public class BoneWeightCostTests
     {
         [Test]
+        public void PreprocessingCombinesPositiveDuplicatesOnlyOnReferencedVertices()
+        {
+            using var discarded = new NativeBitArray(2, Allocator.Temp);
+            discarded.Set(1, true);
+            using var indices = new NativeList<uint>(Allocator.Temp);
+            using var weights = new NativeList<float>(Allocator.Temp);
+            foreach (var index in new uint[] { 7, 7, 4, 7, 9, 9, 4, 9 })
+            {
+                indices.Add(index);
+            }
+            foreach (var weight in new[] { 0f, .25f, .25f, .5f, 0f, .25f, .25f, .5f })
+            {
+                weights.Add(weight);
+            }
+
+            new CombineDuplicateBoneWeightsJob
+            {
+                VertexIsDiscardedBits = discarded,
+                VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights,
+            }.Execute();
+
+            Assert.That(weights.AsArray().ToArray(), Is.EqualTo(new[] { 0f, .75f, .25f, 0f, 0f, .25f, .25f, .5f }));
+            Assert.That(indices.AsArray().ToArray(), Is.EqualTo(new uint[] { 7, 7, 4, 7, 9, 9, 4, 9 }));
+        }
+
+        [Test]
         public void DifferenceUsesBoneIdsAndAddsToZeroGeometryCost()
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);

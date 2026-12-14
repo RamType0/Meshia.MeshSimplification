@@ -8,6 +8,57 @@ using UnityEngine.Rendering;
 namespace Meshia.MeshSimplification
 {
     [BurstCompile]
+    struct CombineDuplicateBoneWeightsJob : IJob
+    {
+        [ReadOnly] public NativeBitArray VertexIsDiscardedBits;
+        [ReadOnly] public NativeList<uint> VertexBlendIndicesBuffer;
+        public NativeList<float> VertexBlendWeightBuffer;
+
+        public void Execute()
+        {
+            var vertexCount = VertexIsDiscardedBits.Length;
+            var weightCount = VertexBlendWeightBuffer.Length;
+            if (vertexCount == 0 || weightCount == 0 ||
+                weightCount != VertexBlendIndicesBuffer.Length || weightCount % vertexCount != 0)
+            {
+                return;
+            }
+
+            var dimension = weightCount / vertexCount;
+            for (int vertex = 0; vertex < vertexCount; vertex++)
+            {
+                if (VertexIsDiscardedBits.IsSet(vertex))
+                {
+                    continue;
+                }
+
+                var start = vertex * dimension;
+                var end = start + dimension;
+                for (int i = start; i < end; i++)
+                {
+                    var weight = VertexBlendWeightBuffer[i];
+                    if (!(weight > 0))
+                    {
+                        continue;
+                    }
+
+                    var bone = VertexBlendIndicesBuffer[i];
+                    for (int j = start; j < i; j++)
+                    {
+                        if (VertexBlendIndicesBuffer[j] == bone && VertexBlendWeightBuffer[j] > 0)
+                        {
+                            VertexBlendWeightBuffer[j] += weight;
+                            // Keep the slot ID: boundary protection reads IDs even on zero-weight slots.
+                            VertexBlendWeightBuffer[i] = 0;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    [BurstCompile]
     struct CopyVertexPositionBufferJob : IJob
     {
         [ReadOnly] public Mesh.MeshData Mesh;
