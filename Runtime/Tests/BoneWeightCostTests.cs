@@ -36,7 +36,9 @@ namespace Meshia.MeshSimplification.Tests
         [TestCase(0f, 0f, .5f, .5f, 0f)]
         [TestCase(0f, .5f, .625f, .25f, .125f)]
         [TestCase(0f, 1f, .75f, .25f, 0f)]
+        [TestCase(float.NaN, 0f, .5f, .5f, 0f)]
         [TestCase(float.NaN, .5f, .625f, .25f, .125f)]
+        [TestCase(float.NaN, 1f, .75f, .25f, 0f)]
         public void MergeMatchesOnlyPositiveInfluences(float padding, float lerp, float first, float second, float third)
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);

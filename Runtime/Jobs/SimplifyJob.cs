@@ -709,18 +709,20 @@ namespace Meshia.MeshSimplification
                 var blendIndicesB = blendIndicesAB.Slice(dimension, dimension);
                 vertexBlendIndices.Slice(vertexB * dimension, dimension).CopyTo(blendIndicesB);
 
-                // Treat NaN as an empty influence before matching or ranking weights.
                 foreach (ref var weightA in blendWeightsA)
                 {
                     weightA *= 1 - lerpFactor;
-                    if (math.isnan(weightA))
-                        weightA = 0f;
                 }
                 foreach (ref var weightB in blendWeightsB)
                 {
                     weightB *= lerpFactor;
-                    if (math.isnan(weightB))
-                        weightB = 0f;
+                }
+
+                // Treat NaN as an empty influence before matching or ranking weights.
+                foreach (ref var weight in blendWeightsAB)
+                {
+                    if (math.isnan(weight))
+                        weight = 0f;
                 }
 
                 // Preprocessing makes positive influences unique per vertex.
