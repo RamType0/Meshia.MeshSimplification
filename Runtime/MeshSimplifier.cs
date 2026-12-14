@@ -606,7 +606,6 @@ namespace Meshia.MeshSimplification
             return new SimplifyJob
             {
                 Mesh = meshData,
-                VertexBoneCount = meshData.HasVertexAttribute(VertexAttribute.BlendIndices) ? meshData.GetVertexAttributeDimension(VertexAttribute.BlendIndices) : 0,
                 SimplificationTarget = target,
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexNormalBuffer = VertexNormalBuffer.AsDeferredJobArray(),
@@ -1071,7 +1070,6 @@ namespace Meshia.MeshSimplification
                 PreserveBorderEdges = Options.PreserveBorderEdges,
                 PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
                 BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
-                VertexBoneCount = meshData.HasVertexAttribute(VertexAttribute.BlendIndices) ? meshData.GetVertexAttributeDimension(VertexAttribute.BlendIndices) : 0,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,

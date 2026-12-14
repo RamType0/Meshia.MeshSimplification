@@ -21,7 +21,6 @@ namespace Meshia.MeshSimplification.Tests
                 VertexIsBorderEdgeBits = borderBits,
                 VertexBlendIndicesBuffer = indices,
                 VertexBlendWeightBuffer = weights,
-                VertexBoneCount = 3,
                 BoneWeightDifferenceCost = 2f,
             };
 
@@ -46,7 +45,6 @@ namespace Meshia.MeshSimplification.Tests
                 VertexPositionBuffer = positions,
                 VertexBlendIndicesBuffer = indices,
                 VertexBlendWeightBuffer = weights,
-                VertexBoneCount = 3,
                 BoneWeightDifferenceCost = 1f,
             };
 

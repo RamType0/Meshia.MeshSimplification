@@ -12,7 +12,6 @@ namespace Meshia.MeshSimplification
         public NativeArray<uint> VertexBlendIndicesBuffer;
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
-        public int VertexBoneCount;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -20,6 +19,8 @@ namespace Meshia.MeshSimplification
         public NativeArray<float3> TriangleNormals;
         public bool PreserveBorderEdges;
         public bool PreserveSurfaceCurvature;
+
+        int VertexBoneCount => VertexPositionBuffer.Length == 0 ? 0 : VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
 
         PreservedVertexPredicator PreservedVertexPredicator => new()
         {
