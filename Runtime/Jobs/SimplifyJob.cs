@@ -709,37 +709,42 @@ namespace Meshia.MeshSimplification
                 var blendIndicesB = blendIndicesAB.Slice(dimension, dimension);
                 vertexBlendIndices.Slice(vertexB * dimension, dimension).CopyTo(blendIndicesB);
 
+                // Treat NaN as an empty influence before matching or ranking weights.
                 foreach (ref var weightA in blendWeightsA)
                 {
                     weightA *= 1 - lerpFactor;
+                    if (math.isnan(weightA))
+                        weightA = 0f;
                 }
                 foreach (ref var weightB in blendWeightsB)
                 {
                     weightB *= lerpFactor;
+                    if (math.isnan(weightB))
+                        weightB = 0f;
                 }
 
                 // Preprocessing makes positive influences unique per vertex.
                 // Ignore padding and already consumed influences when matching IDs.
                 for (int a = 0; a < blendIndicesA.Length; a++)
                 {
-                    if (!(blendWeightsA[a] > 0f))
+                    ref var weightA = ref blendWeightsA[a];
+                    if (!(weightA > 0f))
                         continue;
 
                     var indexA = blendIndicesA[a];
 
                     for (int b = 0; b < blendIndicesB.Length; b++)
                     {
-                        var indexB = blendIndicesB[b];
+                        if (indexA != blendIndicesB[b])
+                            continue;
 
-                        if (indexA == indexB && blendWeightsB[b] > 0f)
-                        {
-                            ref var weightB = ref blendWeightsB[b];
+                        ref var weightB = ref blendWeightsB[b];
+                        if (!(weightB > 0f))
+                            continue;
 
-                            blendWeightsA[a] += weightB;
-                            weightB = float.NegativeInfinity;
-
-                            break;
-                        }
+                        weightA += weightB;
+                        weightB = float.NegativeInfinity;
+                        break;
                     }
                 }
 
