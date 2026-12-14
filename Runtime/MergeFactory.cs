@@ -20,14 +20,12 @@ namespace Meshia.MeshSimplification
         public bool PreserveBorderEdges;
         public bool PreserveSurfaceCurvature;
 
-        int VertexBoneCount => VertexPositionBuffer.Length == 0 ? 0 : VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
-
         PreservedVertexPredicator PreservedVertexPredicator => new()
         {
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
-            VertexBoneCount = VertexBoneCount,
+            VertexBoneCount = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
             PreserveBorderEdges = PreserveBorderEdges,
         };
 
@@ -136,11 +134,12 @@ namespace Meshia.MeshSimplification
         internal float ComputeBoneWeightCost(int2 vertices)
         {
             if (!(BoneWeightDifferenceCost > 0 && math.isfinite(BoneWeightDifferenceCost)) ||
+                VertexPositionBuffer.Length == 0 ||
                 VertexBlendWeightBuffer.Length == 0 ||
                 VertexBlendWeightBuffer.Length != VertexBlendIndicesBuffer.Length)
                 return 0;
 
-            var dimension = VertexBoneCount;
+            var dimension = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
             if (dimension <= 0)
                 return 0;
 
