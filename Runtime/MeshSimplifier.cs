@@ -523,7 +523,7 @@ namespace Meshia.MeshSimplification
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
+            var constructVertexMerges = ScheduleInitializeVertexMerges(meshData, mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
 
             mergePairs.Dispose(constructVertexMerges);
 
@@ -606,6 +606,7 @@ namespace Meshia.MeshSimplification
             return new SimplifyJob
             {
                 Mesh = meshData,
+                VertexBoneCount = meshData.HasVertexAttribute(VertexAttribute.BlendIndices) ? meshData.GetVertexAttributeDimension(VertexAttribute.BlendIndices) : 0,
                 SimplificationTarget = target,
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexNormalBuffer = VertexNormalBuffer.AsDeferredJobArray(),
@@ -1038,6 +1039,7 @@ namespace Meshia.MeshSimplification
             return computeVertexErrorQuadricsJob;
         }
         JobHandle ScheduleInitializeVertexMerges(
+            Mesh.MeshData meshData,
             NativeList<int2> edges,
             NativeBitArray preserveBorderEdgesBoneIndices,
             JobHandle vertexPositionBufferDependency,
@@ -1069,6 +1071,7 @@ namespace Meshia.MeshSimplification
                 PreserveBorderEdges = Options.PreserveBorderEdges,
                 PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
                 BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+                VertexBoneCount = meshData.HasVertexAttribute(VertexAttribute.BlendIndices) ? meshData.GetVertexAttributeDimension(VertexAttribute.BlendIndices) : 0,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,

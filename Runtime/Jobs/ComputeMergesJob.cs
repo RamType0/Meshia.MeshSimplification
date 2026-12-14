@@ -9,6 +9,7 @@ namespace Meshia.MeshSimplification
     {
         [ReadOnly]
         public NativeArray<float3> VertexPositionBuffer;
+        public int VertexBoneCount;
         [ReadOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         [ReadOnly]
@@ -36,6 +37,7 @@ namespace Meshia.MeshSimplification
             var mergeFactory = new MergeFactory
             {
                 VertexPositionBuffer = VertexPositionBuffer,
+                VertexBoneCount = VertexBoneCount,
                 VertexErrorQuadrics = VertexErrorQuadrics,
                 VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,

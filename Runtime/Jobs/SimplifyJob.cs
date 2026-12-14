@@ -24,6 +24,7 @@ namespace Meshia.MeshSimplification
             public static readonly ProfilerMarker DiscardNonReferencedVertices = new(nameof(DiscardNonReferencedVertices));
         }
         public NativeArray<float3> VertexPositionBuffer;
+        public int VertexBoneCount;
         public NativeArray<float4> VertexNormalBuffer;
         public NativeArray<float4> VertexTangentBuffer;
         public NativeArray<float4> VertexColorBuffer;
@@ -70,6 +71,7 @@ namespace Meshia.MeshSimplification
         MergeFactory MergeFactory => new()
         {
             VertexPositionBuffer = VertexPositionBuffer,
+            VertexBoneCount = VertexBoneCount,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
             TriangleNormals = TriangleNormals,

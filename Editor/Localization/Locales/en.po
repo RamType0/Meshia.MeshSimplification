@@ -20,7 +20,7 @@ msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.
 msgstr "Bone Weight Difference Cost"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.tooltip"
-msgstr "Delay merges across bone-weight transitions. Zero disables this cost."
+msgstr "Higher values make vertices with different bone weights less likely to merge. Increase this value if joints such as elbows or knees deform poorly when bent. Set it to zero to disable this option."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.label"
 msgstr "Use Barycentric Coordinate Interpolation"

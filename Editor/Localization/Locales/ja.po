@@ -20,7 +20,7 @@ msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.
 msgstr "ボーンウェイト差のコスト"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.tooltip"
-msgstr "ボーンウェイトの切り替わりをまたぐ縮約を後回しにします。0で無効になります。"
+msgstr "値を大きくするほど、ボーンウェイトが大きく異なる頂点同士を結合しにくくします。肘や膝などを曲げたときに形が崩れる場合は、値を上げてください。0で無効になります。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.label"
 msgstr "重心座標系補間を使用する"

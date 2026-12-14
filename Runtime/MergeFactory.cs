@@ -1,4 +1,5 @@
-﻿using Unity.Burst;
+﻿using System;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
@@ -11,6 +12,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<uint> VertexBlendIndicesBuffer;
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
+        public int VertexBoneCount;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -24,7 +26,7 @@ namespace Meshia.MeshSimplification
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
-            VertexBoneCount = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
+            VertexBoneCount = VertexBoneCount,
             PreserveBorderEdges = PreserveBorderEdges,
         };
 
@@ -137,11 +139,18 @@ namespace Meshia.MeshSimplification
                 VertexBlendWeightBuffer.Length != VertexBlendIndicesBuffer.Length)
                 return 0;
 
-            var dimension = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
-            var startX = vertices.x * dimension;
-            var startY = vertices.y * dimension;
-            var sumX = SumWeights(startX, dimension);
-            var sumY = SumWeights(startY, dimension);
+            var dimension = VertexBoneCount;
+            if (dimension <= 0)
+                return 0;
+
+            var vertexBlendWeights = VertexBlendWeightBuffer.AsSpan();
+            var vertexBlendIndices = VertexBlendIndicesBuffer.AsSpan();
+            var blendWeightsX = vertexBlendWeights.Slice(vertices.x * dimension, dimension);
+            var blendWeightsY = vertexBlendWeights.Slice(vertices.y * dimension, dimension);
+            var blendIndicesX = vertexBlendIndices.Slice(vertices.x * dimension, dimension);
+            var blendIndicesY = vertexBlendIndices.Slice(vertices.y * dimension, dimension);
+            var sumX = SumWeights(blendWeightsX);
+            var sumY = SumWeights(blendWeightsY);
 
             // Without two valid distributions, there is no weight transition to measure.
             if (!(sumX > 0 && sumY > 0 && math.isfinite(sumX) && math.isfinite(sumY)))
@@ -150,47 +159,46 @@ namespace Meshia.MeshSimplification
             // For normalized distributions, half the L1 distance is 1 minus their overlap.
             // Count each ID once, ignoring zero-weight slots; slot order is irrelevant.
             var overlap = 0f;
-            for (var i = startX; i < startX + dimension; i++)
+            for (var i = 0; i < dimension; i++)
             {
-                if (!IsFirstPositiveInfluence(startX, i))
+                if (!IsFirstPositiveInfluence(blendWeightsX, blendIndicesX, i))
                     continue;
 
-                var bone = VertexBlendIndicesBuffer[i];
-                var weightX = SumBoneWeights(i, startX + dimension, bone) / sumX;
-                var weightY = SumBoneWeights(startY, startY + dimension, bone) / sumY;
+                var bone = blendIndicesX[i];
+                var weightX = SumBoneWeights(blendWeightsX, blendIndicesX, i, bone) / sumX;
+                var weightY = SumBoneWeights(blendWeightsY, blendIndicesY, 0, bone) / sumY;
                 overlap += math.min(weightX, weightY);
             }
             var distance = math.saturate(1f - overlap);
             return BoneWeightDifferenceCost * (distance * distance);
         }
 
-        float SumWeights(int start, int dimension)
+        static float SumWeights(ReadOnlySpan<float> weights)
         {
             var sum = 0f;
-            for (var i = start; i < start + dimension; i++)
-                if (VertexBlendWeightBuffer[i] > 0)
-                    sum += VertexBlendWeightBuffer[i];
+            for (var i = 0; i < weights.Length; i++)
+                if (weights[i] > 0)
+                    sum += weights[i];
             return sum;
         }
 
-        bool IsFirstPositiveInfluence(int start, int index)
+        static bool IsFirstPositiveInfluence(ReadOnlySpan<float> weights, ReadOnlySpan<uint> indices, int index)
         {
-            if (!(VertexBlendWeightBuffer[index] > 0))
+            if (!(weights[index] > 0))
                 return false;
-
-            var bone = VertexBlendIndicesBuffer[index];
-            for (var i = start; i < index; i++)
-                if (VertexBlendWeightBuffer[i] > 0 && VertexBlendIndicesBuffer[i] == bone)
+            var bone = indices[index];
+            for (var i = 0; i < index; i++)
+                if (weights[i] > 0 && indices[i] == bone)
                     return false;
             return true;
         }
 
-        float SumBoneWeights(int start, int end, uint bone)
+        static float SumBoneWeights(ReadOnlySpan<float> weights, ReadOnlySpan<uint> indices, int start, uint bone)
         {
             var sum = 0f;
-            for (var i = start; i < end; i++)
-                if (VertexBlendWeightBuffer[i] > 0 && VertexBlendIndicesBuffer[i] == bone)
-                    sum += VertexBlendWeightBuffer[i];
+            for (var i = start; i < weights.Length; i++)
+                if (weights[i] > 0 && indices[i] == bone)
+                    sum += weights[i];
             return sum;
         }
 

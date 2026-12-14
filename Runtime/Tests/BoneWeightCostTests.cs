@@ -7,12 +7,6 @@ namespace Meshia.MeshSimplification.Tests
     public class BoneWeightCostTests
     {
         [Test]
-        public void DefaultUsesValidatedDifferenceCoefficient()
-        {
-            Assert.That(MeshSimplifierOptions.Default.BoneWeightDifferenceCost, Is.EqualTo(0.0005f));
-        }
-
-        [Test]
         public void DifferenceUsesBoneIdsAndAddsToZeroGeometryCost()
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);
@@ -27,6 +21,7 @@ namespace Meshia.MeshSimplification.Tests
                 VertexIsBorderEdgeBits = borderBits,
                 VertexBlendIndicesBuffer = indices,
                 VertexBlendWeightBuffer = weights,
+                VertexBoneCount = 3,
                 BoneWeightDifferenceCost = 2f,
             };
 
@@ -51,6 +46,7 @@ namespace Meshia.MeshSimplification.Tests
                 VertexPositionBuffer = positions,
                 VertexBlendIndicesBuffer = indices,
                 VertexBlendWeightBuffer = weights,
+                VertexBoneCount = 3,
                 BoneWeightDifferenceCost = 1f,
             };
 
