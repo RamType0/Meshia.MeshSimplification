@@ -39,7 +39,7 @@ namespace Meshia.MeshSimplification
                 return;
             }
 
-            var plane = new Plane(normal.x, normal.y, normal.z, distance);
+            var plane = Plane.CreateFromUnitNormalAndDistance(normal, distance);
             TriangleNormals[triangleIndex] = normal;
             TriangleErrorQuadrics[triangleIndex] = new ErrorQuadric(plane);
         }
