@@ -66,7 +66,6 @@ namespace Meshia.MeshSimplification
                     // A plane containing the boundary edge penalizes motion across it,
                     // while the face quadric handles motion perpendicular to the surface.
                     var faceNormal = TriangleNormals[triangleIndex];
-                    if (!math.all(math.isfinite(faceNormal))) continue;
                     if (boundary0) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c0, vertexPosition, faceNormal);
                     if (boundary1) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c1, vertexPosition, faceNormal);
                 }

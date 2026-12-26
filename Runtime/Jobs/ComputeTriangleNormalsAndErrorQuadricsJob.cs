@@ -25,10 +25,22 @@ namespace Meshia.MeshSimplification
 
             var xy = y - x;
             var xz = z - x;
-            var plane = new Plane(math.cross(xy, xz), x);
+            var cross = math.cross(xy, xz);
+            var lengthSquared = math.lengthsq(cross);
+            var normal = lengthSquared > 0f && math.isfinite(lengthSquared)
+                ? cross * math.rsqrt(lengthSquared) : default;
+            var distance = -math.dot(normal, x);
 
-            TriangleNormals[triangleIndex] = plane.Normal;
+            // A zero normal denotes a face with no usable plane.
+            if (!math.isfinite(distance * distance) || !math.any(normal != float3.zero))
+            {
+                TriangleNormals[triangleIndex] = default;
+                TriangleErrorQuadrics[triangleIndex] = default;
+                return;
+            }
 
+            var plane = new Plane(normal.x, normal.y, normal.z, distance);
+            TriangleNormals[triangleIndex] = normal;
             TriangleErrorQuadrics[triangleIndex] = new ErrorQuadric(plane);
         }
     }

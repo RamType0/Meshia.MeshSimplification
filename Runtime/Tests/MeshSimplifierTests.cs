@@ -13,10 +13,37 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierTests
     {
+        [TestCase(0f, 1f, true)]
+        [TestCase(1f, 0f, false)]
+        [TestCase(float.NaN, 1f, false)]
+        [TestCase(0f, float.PositiveInfinity, false)]
+        [TestCase(0f, float.MaxValue, false)]
+        public void TriangleQuadricCachesZeroWhenThePlaneIsInvalid(float x, float y, bool valid)
+        {
+            using var vertices = new NativeArray<float3>(new[]
+            {
+                new float3(0, 0, 1), new float3(1, 0, 1), new float3(x, y, 1),
+            }, Allocator.Temp);
+            using var triangles = new NativeArray<int3>(new[] { new int3(0, 1, 2) }, Allocator.Temp);
+            using var normals = new NativeArray<float3>(1, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            using var quadrics = new NativeArray<ErrorQuadric>(1, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            new ComputeTriangleNormalsAndErrorQuadricsJob
+            {
+                VertexPositionBuffer = vertices,
+                Triangles = triangles,
+                TriangleNormals = normals,
+                TriangleErrorQuadrics = quadrics,
+            }.Execute(0);
+
+            Assert.That(normals[0], Is.EqualTo(valid ? math.forward() : float3.zero));
+            Assert.That(quadrics[0].ComputeError(new float3(0, 0, 1)), Is.Zero);
+            Assert.That(quadrics[0].ComputeError(float3.zero), Is.EqualTo(valid ? 1f : 0f));
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(true, true)]
-        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool invalidNormal)
+        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal)
         {
             // Triangle in the XY plane. Its edge from vertex 0 to 1 is open.
             using var vertices = new NativeArray<float3>(new[]
@@ -34,10 +61,10 @@ namespace Meshia.MeshSimplification.Tests
             {
                 new ErrorQuadric(new Unity.Mathematics.Geometry.Plane(math.forward(), float3.zero)),
             }, Allocator.Temp);
-            // An invalid cached normal must not contribute a boundary quadric.
+            // A zero cached normal must not contribute a boundary quadric.
             using var triangleNormals = new NativeArray<float3>(new[]
             {
-                invalidNormal ? new float3(float.NaN) : math.forward(),
+                missingNormal ? float3.zero : math.forward(),
             }, Allocator.Temp);
             using var vertexQuadrics = new NativeArray<ErrorQuadric>(3, Allocator.Temp);
             new ComputeVertexErrorQuadricsJob
@@ -52,8 +79,8 @@ namespace Meshia.MeshSimplification.Tests
             }.Execute(0);
 
             var quadric = vertexQuadrics[0];
-            Assert.That(quadric.ComputeError(new float3(0.5f, 0, 0)), Is.EqualTo(secondEdgeOpen && !invalidNormal ? 0.25f : 0f).Within(1e-6f));
-            Assert.That(quadric.ComputeError(new float3(0, 0.5f, 0)), Is.EqualTo(invalidNormal ? 0f : 0.25f).Within(1e-6f));
+            Assert.That(quadric.ComputeError(new float3(0.5f, 0, 0)), Is.EqualTo(secondEdgeOpen && !missingNormal ? 0.25f : 0f).Within(1e-6f));
+            Assert.That(quadric.ComputeError(new float3(0, 0.5f, 0)), Is.EqualTo(missingNormal ? 0f : 0.25f).Within(1e-6f));
             Assert.That(quadric.ComputeError(new float3(0, 0, 0.5f)), Is.EqualTo(0.25f).Within(1e-6f));
         }
 

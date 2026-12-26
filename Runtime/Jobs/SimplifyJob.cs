@@ -260,6 +260,10 @@ namespace Meshia.MeshSimplification
                     vertex1 = triangle.x;
                     vertex2 = triangle.y;
                 }
+                var originalTriangleNormal = TriangleNormals[vertexAContainingTriangleIndex];
+                // No reference orientation exists for a face with an invalid original plane.
+                if (!math.any(originalTriangleNormal != float3.zero)) continue;
+
                 var triangleVertexPositions = new float3x3
                 {
                     c0 = merge.Position,
@@ -268,7 +272,6 @@ namespace Meshia.MeshSimplification
                 };
 
 
-                var originalTriangleNormal = TriangleNormals[vertexAContainingTriangleIndex];
                 var triangleNormalAfterMerge = math.cross(triangleVertexPositions.c1 - triangleVertexPositions.c0, triangleVertexPositions.c2 - triangleVertexPositions.c0);
                 triangleNormalAfterMerge = math.normalize(triangleNormalAfterMerge);
                 var dot = math.dot(originalTriangleNormal, triangleNormalAfterMerge);
