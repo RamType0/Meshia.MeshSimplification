@@ -19,14 +19,36 @@ namespace Meshia.MeshSimplification
         public NativeHashSet<int2> Edges;
         [ReadOnly]
         public NativeArray<ErrorQuadric> TriangleErrorQuadrics;
+        [ReadOnly]
+        public NativeArray<float3> TriangleNormals;
         [WriteOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        [ReadOnly]
+        public NativeArray<uint> VertexBlendIndicesBuffer;
+        [ReadOnly]
+        public NativeArray<float> VertexBlendWeightBuffer;
+        [ReadOnly]
+        public NativeBitArray PreserveBorderEdgesBoneIndices;
+        public bool PreserveBorderEdges;
+
+        ErrorQuadric ComputeBoundaryQuadric(int2 edge, float3 anchor, float3 faceNormal)
+        {
+            var direction = VertexPositionBuffer[edge.y] - VertexPositionBuffer[edge.x];
+            var normal = math.normalizesafe(math.cross(faceNormal, direction));
+            return math.lengthsq(normal) > 0f
+                ? new ErrorQuadric(new Plane(normal, anchor)) : default;
+        }
+
         public void Execute(int vertexIndex)
         {
             var vertexErrorQuadric = new ErrorQuadric();
             var vertexPosition = VertexPositionBuffer[vertexIndex];
             foreach (var triangleIndex in VertexContainingTriangles.GetValuesForKey(vertexIndex))
             {
+                vertexErrorQuadric += TriangleErrorQuadrics[triangleIndex];
+                // Fully preserved border vertices cannot move, so only the face cost is needed.
+                if (PreserveBorderEdges) continue;
+
                 var triangle = Triangles[triangleIndex];
 
                 int2x2 belongingEdges;
@@ -47,18 +69,17 @@ namespace Meshia.MeshSimplification
                     throw new Exception();
                 }
 
-
-                if (!Edges.Contains(belongingEdges.c0.yx) || !Edges.Contains(belongingEdges.c1.yx))
+                var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
+                var boundary1 = !Edges.Contains(belongingEdges.c1.yx);
+                if ((boundary0 || boundary1) && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
+                    VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
+                    PreserveBorderEdgesBoneIndices))
                 {
-                    vertexErrorQuadric += new ErrorQuadric(new Plane(math.right(), vertexPosition));
-
-                    vertexErrorQuadric += new ErrorQuadric(new Plane(math.up(), vertexPosition));
-
-                    vertexErrorQuadric += new ErrorQuadric(new Plane(math.forward(), vertexPosition));
-                }
-                else
-                {
-                    vertexErrorQuadric += TriangleErrorQuadrics[triangleIndex];
+                    // A plane containing the boundary edge penalizes motion across it,
+                    // while the face quadric handles motion perpendicular to the surface.
+                    var faceNormal = TriangleNormals[triangleIndex];
+                    if (boundary0) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c0, vertexPosition, faceNormal);
+                    if (boundary1) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c1, vertexPosition, faceNormal);
                 }
             }
             VertexErrorQuadrics[vertexIndex] = vertexErrorQuadric;

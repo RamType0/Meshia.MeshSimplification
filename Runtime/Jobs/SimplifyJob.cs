@@ -84,15 +84,6 @@ namespace Meshia.MeshSimplification
 
         };
 
-        PreservedVertexPredicator PreservedVertexPredicator => new()
-        {
-            VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
-            VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
-            PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
-            VertexBoneCount = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
-            PreserveBorderEdges = Options.PreserveBorderEdges,
-        };
-
         public void Execute()
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
@@ -260,6 +251,10 @@ namespace Meshia.MeshSimplification
                     vertex1 = triangle.x;
                     vertex2 = triangle.y;
                 }
+                var originalTriangleNormal = TriangleNormals[vertexAContainingTriangleIndex];
+                // No reference orientation exists for a face with an invalid original plane.
+                if (!math.any(originalTriangleNormal != float3.zero)) continue;
+
                 var triangleVertexPositions = new float3x3
                 {
                     c0 = merge.Position,
@@ -268,7 +263,6 @@ namespace Meshia.MeshSimplification
                 };
 
 
-                var originalTriangleNormal = TriangleNormals[vertexAContainingTriangleIndex];
                 var triangleNormalAfterMerge = math.cross(triangleVertexPositions.c1 - triangleVertexPositions.c0, triangleVertexPositions.c2 - triangleVertexPositions.c0);
                 triangleNormalAfterMerge = math.normalize(triangleNormalAfterMerge);
                 var dot = math.dot(originalTriangleNormal, triangleNormalAfterMerge);
@@ -319,11 +313,9 @@ namespace Meshia.MeshSimplification
 
                 var containsBorderEdge = vertexAIsBorderEdge | vertexBIsBorderEdge;
 
-                var preservedVertexPredicator = PreservedVertexPredicator;
-
-                var shouldPreserveVertexA = preservedVertexPredicator.IsPreserved(vertexA);
-
-                var shouldPreserveVertexB = preservedVertexPredicator.IsPreserved(vertexB);
+                var mergeFactory = MergeFactory;
+                var shouldPreserveVertexA = mergeFactory.IsVertexPreserved(vertexA);
+                var shouldPreserveVertexB = mergeFactory.IsVertexPreserved(vertexB);
 
                 if (shouldPreserveVertexB)
                 {
@@ -789,38 +781,4 @@ namespace Meshia.MeshSimplification
             }
         }
     }
-
-
-    struct PreservedVertexPredicator
-    {
-        public NativeArray<uint> VertexBlendIndicesBuffer;
-        public NativeBitArray VertexIsBorderEdgeBits;
-        public NativeBitArray PreserveBorderEdgesBoneIndices;
-        public int VertexBoneCount;
-        public bool PreserveBorderEdges;
-        public readonly bool IsPreserved(int vertexIndex)
-        {
-            if (VertexIsBorderEdgeBits.IsSet(vertexIndex))
-            {
-                if (PreserveBorderEdges)
-                {
-                    return true;
-                }
-                if (VertexBlendIndicesBuffer.Length > 0 && PreserveBorderEdgesBoneIndices.Length > 0)
-                {
-                    var vertexBlendIndices = VertexBlendIndicesBuffer.GetSubArray(vertexIndex * VertexBoneCount, VertexBoneCount);
-                    for (int i = 0; i < vertexBlendIndices.Length; i++)
-                    {
-                        if (PreserveBorderEdgesBoneIndices.IsSet((int)vertexBlendIndices[i]))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        }
-    }
 }
-
-

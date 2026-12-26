@@ -48,7 +48,6 @@ namespace Meshia.MeshSimplification
                         if (VertexBlendIndicesBuffer[j] == bone && VertexBlendWeightBuffer[j] > 0)
                         {
                             VertexBlendWeightBuffer[j] += weight;
-                            // Keep the slot ID: boundary protection reads IDs even on zero-weight slots.
                             VertexBlendWeightBuffer[i] = 0;
                             break;
                         }

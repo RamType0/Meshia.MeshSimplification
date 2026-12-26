@@ -60,6 +60,24 @@ namespace Meshia.MeshSimplification
         MeshSimplifierOptions Options;
 
         AllocatorManager.AllocatorHandle Allocator;
+
+        internal static bool VertexHasPreserveBorderEdgesBoneIndices(int vertexIndex, int vertexCount,
+            NativeArray<uint> vertexBlendIndices, NativeArray<float> vertexBlendWeights,
+            NativeBitArray preserveBorderEdgesBoneIndices)
+        {
+            if (vertexCount == 0 || preserveBorderEdgesBoneIndices.Length == 0) return false;
+
+            var bonesPerVertex = vertexBlendIndices.Length / vertexCount;
+            var start = vertexIndex * bonesPerVertex;
+            var end = start + bonesPerVertex;
+            // Match the stored bone IDs, including zero-weight slots.
+            for (var i = start; i < end; i++)
+            {
+                if (vertexBlendWeights[i] > 0f && preserveBorderEdgesBoneIndices.IsSet((int)vertexBlendIndices[i])) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// Simplifies the given <paramref name="mesh"/> and writes the result to <paramref name="destination"/>.
         /// </summary>
@@ -99,7 +117,7 @@ namespace Meshia.MeshSimplification
                 }
             }
 
-            var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options);
+            var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options, nativePreserveBorderEdgesBoneIndices);
 
             var simplifiedMeshDataArray = Mesh.AllocateWritableMeshData(1);
             NativeList<BlendShapeData> simplifiedBlendShapes = new(allocator);
@@ -167,7 +185,7 @@ namespace Meshia.MeshSimplification
                             nativePreserveBorderEdgesBoneIndices.Set(boneIndex, preserveBorderEdgesBoneIndices[boneIndex]);
                         }
                     }
-                    var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options);
+                    var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options, nativePreserveBorderEdgesBoneIndices);
                     NativeList<BlendShapeData> simplifiedBlendShapes = new(allocator);
                     simplifiedBlendShapesList[i] = simplifiedBlendShapes;
 
@@ -517,12 +535,6 @@ namespace Meshia.MeshSimplification
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
-            var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, edges, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructEdges, constructTriangleNormalsAndErrorQuadrics);
-
-            edges.Dispose(JobHandle.CombineDependencies(constructMergePairs, constructVertexIsBorderEdgeBits, constructVertexErrorQuadrics));
-
-            triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
-
             constructVertexBlendWeightBuffer = new CombineDuplicateBoneWeightsJob
             {
                 VertexIsDiscardedBits = VertexIsDiscardedBits,
@@ -530,6 +542,12 @@ namespace Meshia.MeshSimplification
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
             }.Schedule(JobHandle.CombineDependencies(constructVertexBlendWeightBuffer,
                 constructVertexBlendIndicesBuffer, constructVertexIsDiscardedBits));
+
+            var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, edges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexBlendWeightBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructEdges, constructTriangleNormalsAndErrorQuadrics);
+
+            edges.Dispose(JobHandle.CombineDependencies(constructMergePairs, constructVertexIsBorderEdgeBits, constructVertexErrorQuadrics));
+
+            triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
             var constructVertexMerges = ScheduleInitializeVertexMerges(meshData, mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
 
@@ -1009,8 +1027,11 @@ namespace Meshia.MeshSimplification
             Mesh.MeshData mesh,
             NativeHashSet<int2> edges,
             NativeList<ErrorQuadric> triangleErrorQuadrics,
+            NativeBitArray preserveBorderEdgesBoneIndices,
             JobHandle meshDependency,
             JobHandle vertexPositionBufferDependency,
+            JobHandle vertexBlendIndicesBufferDependency,
+            JobHandle vertexBlendWeightBufferDependency,
             JobHandle trianglesDependency,
             JobHandle vertexContainingTrianglesDependency,
             JobHandle edgesDependency,
@@ -1029,13 +1050,20 @@ namespace Meshia.MeshSimplification
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 Triangles = Triangles.AsDeferredJobArray(),
                 VertexContainingTriangles = VertexContainingTriangles,
+                VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
+                VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
+                PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
+                PreserveBorderEdges = Options.PreserveBorderEdges,
                 Edges = edges,
+                TriangleNormals = TriangleNormals.AsDeferredJobArray(),
                 TriangleErrorQuadrics = triangleErrorQuadrics.AsDeferredJobArray(),
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
             }.Schedule(VertexErrorQuadrics, JobsUtility.CacheLineSize,
             stackalloc[]
             {
                 vertexPositionBufferDependency,
+                vertexBlendIndicesBufferDependency,
+                vertexBlendWeightBufferDependency,
                 trianglesDependency,
                 vertexContainingTrianglesDependency,
                 edgesDependency,
