@@ -84,11 +84,6 @@ namespace Meshia.MeshSimplification
 
         };
 
-        readonly bool IsVertexPreserved(int vertexIndex, bool isBorderVertex) => isBorderVertex &&
-            (Options.PreserveBorderEdges || MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
-                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
-                PreserveBorderEdgesBoneIndices));
-
         public void Execute()
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
@@ -318,8 +313,9 @@ namespace Meshia.MeshSimplification
 
                 var containsBorderEdge = vertexAIsBorderEdge | vertexBIsBorderEdge;
 
-                var shouldPreserveVertexA = IsVertexPreserved(vertexA, vertexAIsBorderEdge);
-                var shouldPreserveVertexB = IsVertexPreserved(vertexB, vertexBIsBorderEdge);
+                var mergeFactory = MergeFactory;
+                var shouldPreserveVertexA = mergeFactory.IsVertexPreserved(vertexA);
+                var shouldPreserveVertexB = mergeFactory.IsVertexPreserved(vertexB);
 
                 if (shouldPreserveVertexB)
                 {
