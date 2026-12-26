@@ -84,14 +84,8 @@ namespace Meshia.MeshSimplification
 
         };
 
-        PreservedVertexPredicator PreservedVertexPredicator => new()
-        {
-            VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
-            VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
-            PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
-            VertexBoneCount = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
-            PreserveBorderEdges = Options.PreserveBorderEdges,
-        };
+        PreservedVertexPredicator BorderProtection => new(Options.PreserveBorderEdges, PreserveBorderEdgesBoneIndices,
+            VertexBlendIndicesBuffer, VertexPositionBuffer.Length);
 
         public void Execute()
         {
@@ -322,11 +316,11 @@ namespace Meshia.MeshSimplification
 
                 var containsBorderEdge = vertexAIsBorderEdge | vertexBIsBorderEdge;
 
-                var preservedVertexPredicator = PreservedVertexPredicator;
+                var borderProtection = BorderProtection;
 
-                var shouldPreserveVertexA = preservedVertexPredicator.IsPreserved(vertexA);
+                var shouldPreserveVertexA = borderProtection.IsPreserved(vertexA, vertexAIsBorderEdge);
 
-                var shouldPreserveVertexB = preservedVertexPredicator.IsPreserved(vertexB);
+                var shouldPreserveVertexB = borderProtection.IsPreserved(vertexB, vertexBIsBorderEdge);
 
                 if (shouldPreserveVertexB)
                 {
@@ -792,34 +786,4 @@ namespace Meshia.MeshSimplification
             }
         }
     }
-
-
-    struct PreservedVertexPredicator
-    {
-        public NativeArray<uint> VertexBlendIndicesBuffer;
-        public NativeBitArray VertexIsBorderEdgeBits;
-        public NativeBitArray PreserveBorderEdgesBoneIndices;
-        public int VertexBoneCount;
-        public bool PreserveBorderEdges;
-        public readonly bool IsPreserved(int vertexIndex)
-        {
-            return VertexIsBorderEdgeBits.IsSet(vertexIndex) &&
-                (PreserveBorderEdges || HasPreservedBone(vertexIndex, VertexBoneCount,
-                    VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices));
-        }
-
-        public static bool HasPreservedBone(int vertexIndex, int vertexBoneCount,
-            NativeArray<uint> blendIndices, NativeBitArray preservedBones)
-        {
-            if (vertexBoneCount == 0 || preservedBones.Length == 0) return false;
-            var indices = blendIndices.GetSubArray(vertexIndex * vertexBoneCount, vertexBoneCount);
-            for (int i = 0; i < indices.Length; i++)
-            {
-                if (preservedBones.IsSet((int)indices[i])) return true;
-            }
-            return false;
-        }
-    }
 }
-
-

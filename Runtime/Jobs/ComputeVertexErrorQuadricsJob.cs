@@ -39,6 +39,8 @@ namespace Meshia.MeshSimplification
 
         public void Execute(int vertexIndex)
         {
+            var borderProtection = new PreservedVertexPredicator(PreserveBorderEdges, PreserveBorderEdgesBoneIndices,
+                VertexBlendIndicesBuffer, VertexPositionBuffer.Length);
             var vertexErrorQuadric = new ErrorQuadric();
             var vertexPosition = VertexPositionBuffer[vertexIndex];
             foreach (var triangleIndex in VertexContainingTriangles.GetValuesForKey(vertexIndex))
@@ -69,9 +71,7 @@ namespace Meshia.MeshSimplification
 
                 var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
                 var boundary1 = !Edges.Contains(belongingEdges.c1.yx);
-                if ((boundary0 || boundary1) && !PreservedVertexPredicator.HasPreservedBone(vertexIndex,
-                    VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
-                    VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices))
+                if ((boundary0 || boundary1) && !borderProtection.IsBorderVertexPreserved(vertexIndex))
                 {
                     // A plane containing the boundary edge penalizes motion across it,
                     // while the face quadric handles motion perpendicular to the surface.
