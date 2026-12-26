@@ -26,6 +26,8 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<uint> VertexBlendIndicesBuffer;
         [ReadOnly]
+        public NativeArray<float> VertexBlendWeightBuffer;
+        [ReadOnly]
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
 
@@ -70,7 +72,8 @@ namespace Meshia.MeshSimplification
                 var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
                 var boundary1 = !Edges.Contains(belongingEdges.c1.yx);
                 if ((boundary0 || boundary1) && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
-                    VertexPositionBuffer.Length, VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices))
+                    VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
+                    PreserveBorderEdgesBoneIndices))
                 {
                     // A plane containing the boundary edge penalizes motion across it,
                     // while the face quadric handles motion perpendicular to the surface.

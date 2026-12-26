@@ -86,7 +86,8 @@ namespace Meshia.MeshSimplification
 
         readonly bool IsVertexPreserved(int vertexIndex, bool isBorderVertex) => isBorderVertex &&
             (Options.PreserveBorderEdges || MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
-                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices));
+                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
+                PreserveBorderEdgesBoneIndices));
 
         public void Execute()
         {

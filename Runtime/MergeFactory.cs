@@ -22,7 +22,8 @@ namespace Meshia.MeshSimplification
 
         readonly bool IsVertexPreserved(int vertexIndex) => VertexIsBorderEdgeBits.IsSet(vertexIndex) &&
             (PreserveBorderEdges || MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
-                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices));
+                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
+                PreserveBorderEdgesBoneIndices));
 
         [BurstCompile]
         static class ProfilerMarkers

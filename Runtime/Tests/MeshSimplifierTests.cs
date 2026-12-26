@@ -40,13 +40,14 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(quadrics[0].ComputeError(float3.zero), Is.EqualTo(valid ? 1f : 0f));
         }
 
-        [TestCase(false, false, false, -1)]
-        [TestCase(true, false, false, -1)]
-        [TestCase(true, false, true, -1)]
-        [TestCase(true, true, false, -1)]
-        [TestCase(true, false, false, 0)]
-        [TestCase(true, false, false, 1)]
-        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal, bool preserveBorders, int preservedBone)
+        [TestCase(false, false, false, -1, 1f)]
+        [TestCase(true, false, false, -1, 1f)]
+        [TestCase(true, false, true, -1, 1f)]
+        [TestCase(true, true, false, -1, 1f)]
+        [TestCase(true, false, false, 0, 1f)]
+        [TestCase(true, false, false, 1, 1f)]
+        [TestCase(true, false, false, 0, 0f)]
+        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal, bool preserveBorders, int preservedBone, float weight)
         {
             // Triangle in the XY plane. Its edge from vertex 0 to 1 is open.
             using var vertices = new NativeArray<float3>(new[]
@@ -71,9 +72,10 @@ namespace Meshia.MeshSimplification.Tests
             }, Allocator.Temp);
             using var vertexQuadrics = new NativeArray<ErrorQuadric>(3, Allocator.Temp);
             using var indices = new NativeArray<uint>(new uint[] { 0, 1, 1 }, Allocator.Temp);
+            using var weights = new NativeArray<float>(new[] { weight, 1f, 1f }, Allocator.Temp);
             using var mask = new NativeBitArray(2, Allocator.Temp);
             if (preservedBone >= 0) mask.Set(preservedBone, true);
-            bool skipBoundary = preserveBorders || preservedBone == 0;
+            bool skipBoundary = preserveBorders || (preservedBone == 0 && weight > 0f);
             new ComputeVertexErrorQuadricsJob
             {
                 VertexPositionBuffer = vertices,
@@ -81,6 +83,7 @@ namespace Meshia.MeshSimplification.Tests
                 VertexContainingTriangles = containingTriangles,
                 Edges = edges,
                 VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights,
                 PreserveBorderEdgesBoneIndices = mask,
                 PreserveBorderEdges = preserveBorders,
                 TriangleErrorQuadrics = faceQuadrics,
