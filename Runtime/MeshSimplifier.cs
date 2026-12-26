@@ -1029,6 +1029,7 @@ namespace Meshia.MeshSimplification
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 Triangles = Triangles.AsDeferredJobArray(),
                 VertexContainingTriangles = VertexContainingTriangles,
+                PreserveBorderEdges = Options.PreserveBorderEdges,
                 Edges = edges,
                 TriangleNormals = TriangleNormals.AsDeferredJobArray(),
                 TriangleErrorQuadrics = triangleErrorQuadrics.AsDeferredJobArray(),

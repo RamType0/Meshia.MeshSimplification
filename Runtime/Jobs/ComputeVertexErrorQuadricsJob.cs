@@ -23,6 +23,8 @@ namespace Meshia.MeshSimplification
         public NativeArray<float3> TriangleNormals;
         [WriteOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        public bool PreserveBorderEdges;
+
         ErrorQuadric ComputeBoundaryQuadric(int2 edge, float3 anchor, float3 faceNormal)
         {
             var direction = VertexPositionBuffer[edge.y] - VertexPositionBuffer[edge.x];
@@ -37,6 +39,10 @@ namespace Meshia.MeshSimplification
             var vertexPosition = VertexPositionBuffer[vertexIndex];
             foreach (var triangleIndex in VertexContainingTriangles.GetValuesForKey(vertexIndex))
             {
+                vertexErrorQuadric += TriangleErrorQuadrics[triangleIndex];
+                // Fully preserved border vertices cannot move, so only the face cost is needed.
+                if (PreserveBorderEdges) continue;
+
                 var triangle = Triangles[triangleIndex];
 
                 int2x2 belongingEdges;
@@ -56,8 +62,6 @@ namespace Meshia.MeshSimplification
                 {
                     throw new Exception();
                 }
-
-                vertexErrorQuadric += TriangleErrorQuadrics[triangleIndex];
 
                 var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
                 var boundary1 = !Edges.Contains(belongingEdges.c1.yx);

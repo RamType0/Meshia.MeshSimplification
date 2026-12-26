@@ -40,10 +40,11 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(quadrics[0].ComputeError(float3.zero), Is.EqualTo(valid ? 1f : 0f));
         }
 
-        [TestCase(false, false)]
-        [TestCase(true, false)]
-        [TestCase(true, true)]
-        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal)
+        [TestCase(false, false, false)]
+        [TestCase(true, false, false)]
+        [TestCase(true, false, true)]
+        [TestCase(true, true, false)]
+        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal, bool preserveBorders)
         {
             // Triangle in the XY plane. Its edge from vertex 0 to 1 is open.
             using var vertices = new NativeArray<float3>(new[]
@@ -73,14 +74,15 @@ namespace Meshia.MeshSimplification.Tests
                 Triangles = triangles,
                 VertexContainingTriangles = containingTriangles,
                 Edges = edges,
+                PreserveBorderEdges = preserveBorders,
                 TriangleErrorQuadrics = faceQuadrics,
                 TriangleNormals = triangleNormals,
                 VertexErrorQuadrics = vertexQuadrics,
             }.Execute(0);
 
             var quadric = vertexQuadrics[0];
-            Assert.That(quadric.ComputeError(new float3(0.5f, 0, 0)), Is.EqualTo(secondEdgeOpen && !missingNormal ? 0.25f : 0f).Within(1e-6f));
-            Assert.That(quadric.ComputeError(new float3(0, 0.5f, 0)), Is.EqualTo(missingNormal ? 0f : 0.25f).Within(1e-6f));
+            Assert.That(quadric.ComputeError(new float3(0.5f, 0, 0)), Is.EqualTo(secondEdgeOpen && !missingNormal && !preserveBorders ? 0.25f : 0f).Within(1e-6f));
+            Assert.That(quadric.ComputeError(new float3(0, 0.5f, 0)), Is.EqualTo(missingNormal || preserveBorders ? 0f : 0.25f).Within(1e-6f));
             Assert.That(quadric.ComputeError(new float3(0, 0, 0.5f)), Is.EqualTo(0.25f).Within(1e-6f));
         }
 
