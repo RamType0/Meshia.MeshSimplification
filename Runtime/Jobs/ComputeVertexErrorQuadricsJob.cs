@@ -59,8 +59,8 @@ namespace Meshia.MeshSimplification
 
                 vertexErrorQuadric += TriangleErrorQuadrics[triangleIndex];
 
-                bool boundary0 = !Edges.Contains(belongingEdges.c0.yx);
-                bool boundary1 = !Edges.Contains(belongingEdges.c1.yx);
+                var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
+                var boundary1 = !Edges.Contains(belongingEdges.c1.yx);
                 if (boundary0 || boundary1)
                 {
                     // A plane containing the boundary edge penalizes motion across it,
