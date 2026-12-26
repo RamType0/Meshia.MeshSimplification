@@ -94,6 +94,48 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(quadric.ComputeError(new float3(0, 0, 0.5f)), Is.EqualTo(0.25f).Within(1e-6f));
         }
 
+        [Test]
+        public async Task BoneMaskMatchesGlobalProtectionWhenEveryVertexUsesTheSelectedBone()
+        {
+            var source = new Mesh
+            {
+                vertices = new[] { new Vector3(0, 0, 0), new Vector3(1, 0, 0),
+                    new Vector3(1, 1, 0), new Vector3(0, 1, 0), new Vector3(.5f, .5f, .1f) },
+                triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 },
+                bindposes = new[] { Matrix4x4.identity },
+                boneWeights = System.Array.ConvertAll(new int[5], _ => new BoneWeight { weight0 = 1f }),
+            };
+            var expected = new Mesh();
+            var sync = new Mesh();
+            var batch = new Mesh();
+            var asyncResult = new Mesh();
+            try
+            {
+                var target = new MeshSimplificationTarget
+                {
+                    Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 2,
+                };
+                var options = MeshSimplifierOptions.Default;
+                options.PreserveBorderEdges = true;
+                MeshSimplifier.Simplify(source, target, options, expected);
+                Assert.That(expected.triangles.Length, Is.EqualTo(6));
+                options.PreserveBorderEdges = false;
+                var mask = new BitArray(1, true);
+                MeshSimplifier.Simplify(source, target, options, mask, sync);
+                MeshSimplifier.SimplifyBatch(new[] { (source, target, options, mask, batch) });
+                await MeshSimplifier.SimplifyAsync(source, target, options, mask, asyncResult);
+                foreach (var output in new[] { sync, batch, asyncResult })
+                {
+                    Assert.That(output.vertices, Is.EqualTo(expected.vertices));
+                    Assert.That(output.triangles, Is.EqualTo(expected.triangles));
+                }
+            }
+            finally
+            {
+                foreach (var mesh in new[] { source, expected, sync, batch, asyncResult }) Object.DestroyImmediate(mesh);
+            }
+        }
+
         // Exercise all entry points and ensure the opt-in does not affect public calls.
         [TestCase("sync")]
         [TestCase("batch")]
