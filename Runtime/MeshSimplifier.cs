@@ -60,6 +60,23 @@ namespace Meshia.MeshSimplification
         MeshSimplifierOptions Options;
 
         AllocatorManager.AllocatorHandle Allocator;
+
+        internal static bool VertexHasPreserveBorderEdgesBoneIndices(int vertexIndex, int vertexCount,
+            NativeArray<uint> vertexBlendIndices, NativeBitArray preserveBorderEdgesBoneIndices)
+        {
+            if (vertexCount == 0 || preserveBorderEdgesBoneIndices.Length == 0) return false;
+
+            var bonesPerVertex = vertexBlendIndices.Length / vertexCount;
+            var start = vertexIndex * bonesPerVertex;
+            var end = start + bonesPerVertex;
+            // Match the stored bone IDs, including zero-weight slots.
+            for (var i = start; i < end; i++)
+            {
+                if (preserveBorderEdgesBoneIndices.IsSet((int)vertexBlendIndices[i])) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// Simplifies the given <paramref name="mesh"/> and writes the result to <paramref name="destination"/>.
         /// </summary>

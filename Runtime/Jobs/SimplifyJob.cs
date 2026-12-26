@@ -84,8 +84,9 @@ namespace Meshia.MeshSimplification
 
         };
 
-        PreservedVertexPredicator BorderProtection => new(Options.PreserveBorderEdges, PreserveBorderEdgesBoneIndices,
-            VertexBlendIndicesBuffer, VertexPositionBuffer.Length);
+        readonly bool IsVertexPreserved(int vertexIndex, bool isBorderVertex) => isBorderVertex &&
+            (Options.PreserveBorderEdges || MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
+                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices));
 
         public void Execute()
         {
@@ -316,11 +317,8 @@ namespace Meshia.MeshSimplification
 
                 var containsBorderEdge = vertexAIsBorderEdge | vertexBIsBorderEdge;
 
-                var borderProtection = BorderProtection;
-
-                var shouldPreserveVertexA = borderProtection.IsPreserved(vertexA, vertexAIsBorderEdge);
-
-                var shouldPreserveVertexB = borderProtection.IsPreserved(vertexB, vertexBIsBorderEdge);
+                var shouldPreserveVertexA = IsVertexPreserved(vertexA, vertexAIsBorderEdge);
+                var shouldPreserveVertexB = IsVertexPreserved(vertexB, vertexBIsBorderEdge);
 
                 if (shouldPreserveVertexB)
                 {

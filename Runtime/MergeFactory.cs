@@ -20,8 +20,9 @@ namespace Meshia.MeshSimplification
         public bool PreserveBorderEdges;
         public bool PreserveSurfaceCurvature;
 
-        PreservedVertexPredicator BorderProtection => new(PreserveBorderEdges, PreserveBorderEdgesBoneIndices,
-            VertexBlendIndicesBuffer, VertexPositionBuffer.Length);
+        readonly bool IsVertexPreserved(int vertexIndex) => VertexIsBorderEdgeBits.IsSet(vertexIndex) &&
+            (PreserveBorderEdges || MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
+                VertexPositionBuffer.Length, VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices));
 
         [BurstCompile]
         static class ProfilerMarkers
@@ -41,10 +42,8 @@ namespace Meshia.MeshSimplification
 
                 float vertexError;
 
-                var borderProtection = BorderProtection;
-
-                var preserveX = borderProtection.IsPreserved(vertices.x, VertexIsBorderEdgeBits.IsSet(vertices.x));
-                var preserveY = borderProtection.IsPreserved(vertices.y, VertexIsBorderEdgeBits.IsSet(vertices.y));
+                var preserveX = IsVertexPreserved(vertices.x);
+                var preserveY = IsVertexPreserved(vertices.y);
                 if (preserveX && preserveY)
                 {
                     position = float.NaN;
