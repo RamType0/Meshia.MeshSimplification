@@ -23,6 +23,10 @@ namespace Meshia.MeshSimplification
         public NativeArray<float3> TriangleNormals;
         [WriteOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        [ReadOnly]
+        public NativeArray<uint> VertexBlendIndicesBuffer;
+        [ReadOnly]
+        public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
 
         ErrorQuadric ComputeBoundaryQuadric(int2 edge, float3 anchor, float3 faceNormal)
@@ -65,7 +69,9 @@ namespace Meshia.MeshSimplification
 
                 var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
                 var boundary1 = !Edges.Contains(belongingEdges.c1.yx);
-                if (boundary0 || boundary1)
+                if ((boundary0 || boundary1) && !PreservedVertexPredicator.HasPreservedBone(vertexIndex,
+                    VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length,
+                    VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices))
                 {
                     // A plane containing the boundary edge penalizes motion across it,
                     // while the face quadric handles motion perpendicular to the surface.

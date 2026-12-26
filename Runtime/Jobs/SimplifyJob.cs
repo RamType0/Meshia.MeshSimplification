@@ -803,23 +803,19 @@ namespace Meshia.MeshSimplification
         public bool PreserveBorderEdges;
         public readonly bool IsPreserved(int vertexIndex)
         {
-            if (VertexIsBorderEdgeBits.IsSet(vertexIndex))
+            return VertexIsBorderEdgeBits.IsSet(vertexIndex) &&
+                (PreserveBorderEdges || HasPreservedBone(vertexIndex, VertexBoneCount,
+                    VertexBlendIndicesBuffer, PreserveBorderEdgesBoneIndices));
+        }
+
+        public static bool HasPreservedBone(int vertexIndex, int vertexBoneCount,
+            NativeArray<uint> blendIndices, NativeBitArray preservedBones)
+        {
+            if (vertexBoneCount == 0 || preservedBones.Length == 0) return false;
+            var indices = blendIndices.GetSubArray(vertexIndex * vertexBoneCount, vertexBoneCount);
+            for (int i = 0; i < indices.Length; i++)
             {
-                if (PreserveBorderEdges)
-                {
-                    return true;
-                }
-                if (VertexBlendIndicesBuffer.Length > 0 && PreserveBorderEdgesBoneIndices.Length > 0)
-                {
-                    var vertexBlendIndices = VertexBlendIndicesBuffer.GetSubArray(vertexIndex * VertexBoneCount, VertexBoneCount);
-                    for (int i = 0; i < vertexBlendIndices.Length; i++)
-                    {
-                        if (PreserveBorderEdgesBoneIndices.IsSet((int)vertexBlendIndices[i]))
-                        {
-                            return true;
-                        }
-                    }
-                }
+                if (preservedBones.IsSet((int)indices[i])) return true;
             }
             return false;
         }

@@ -99,7 +99,7 @@ namespace Meshia.MeshSimplification
                 }
             }
 
-            var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options);
+            var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options, nativePreserveBorderEdgesBoneIndices);
 
             var simplifiedMeshDataArray = Mesh.AllocateWritableMeshData(1);
             NativeList<BlendShapeData> simplifiedBlendShapes = new(allocator);
@@ -167,7 +167,7 @@ namespace Meshia.MeshSimplification
                             nativePreserveBorderEdgesBoneIndices.Set(boneIndex, preserveBorderEdgesBoneIndices[boneIndex]);
                         }
                     }
-                    var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options);
+                    var load = meshSimplifier.ScheduleLoadMeshData(originalMeshData, options, nativePreserveBorderEdgesBoneIndices);
                     NativeList<BlendShapeData> simplifiedBlendShapes = new(allocator);
                     simplifiedBlendShapesList[i] = simplifiedBlendShapes;
 
@@ -517,7 +517,7 @@ namespace Meshia.MeshSimplification
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
-            var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, edges, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructEdges, constructTriangleNormalsAndErrorQuadrics);
+            var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, edges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructEdges, constructTriangleNormalsAndErrorQuadrics);
 
             edges.Dispose(JobHandle.CombineDependencies(constructMergePairs, constructVertexIsBorderEdgeBits, constructVertexErrorQuadrics));
 
@@ -1009,8 +1009,10 @@ namespace Meshia.MeshSimplification
             Mesh.MeshData mesh,
             NativeHashSet<int2> edges,
             NativeList<ErrorQuadric> triangleErrorQuadrics,
+            NativeBitArray preserveBorderEdgesBoneIndices,
             JobHandle meshDependency,
             JobHandle vertexPositionBufferDependency,
+            JobHandle vertexBlendIndicesBufferDependency,
             JobHandle trianglesDependency,
             JobHandle vertexContainingTrianglesDependency,
             JobHandle edgesDependency,
@@ -1029,6 +1031,8 @@ namespace Meshia.MeshSimplification
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 Triangles = Triangles.AsDeferredJobArray(),
                 VertexContainingTriangles = VertexContainingTriangles,
+                VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
+                PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 PreserveBorderEdges = Options.PreserveBorderEdges,
                 Edges = edges,
                 TriangleNormals = TriangleNormals.AsDeferredJobArray(),
@@ -1038,6 +1042,7 @@ namespace Meshia.MeshSimplification
             stackalloc[]
             {
                 vertexPositionBufferDependency,
+                vertexBlendIndicesBufferDependency,
                 trianglesDependency,
                 vertexContainingTrianglesDependency,
                 edgesDependency,

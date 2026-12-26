@@ -40,11 +40,13 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(quadrics[0].ComputeError(float3.zero), Is.EqualTo(valid ? 1f : 0f));
         }
 
-        [TestCase(false, false, false)]
-        [TestCase(true, false, false)]
-        [TestCase(true, false, true)]
-        [TestCase(true, true, false)]
-        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal, bool preserveBorders)
+        [TestCase(false, false, false, -1)]
+        [TestCase(true, false, false, -1)]
+        [TestCase(true, false, true, -1)]
+        [TestCase(true, true, false, -1)]
+        [TestCase(true, false, false, 0)]
+        [TestCase(true, false, false, 1)]
+        public void BoundaryQuadricPenalizesCrossingAnOpenEdgeButNotFollowingIt(bool secondEdgeOpen, bool missingNormal, bool preserveBorders, int preservedBone)
         {
             // Triangle in the XY plane. Its edge from vertex 0 to 1 is open.
             using var vertices = new NativeArray<float3>(new[]
@@ -68,12 +70,18 @@ namespace Meshia.MeshSimplification.Tests
                 missingNormal ? float3.zero : math.forward(),
             }, Allocator.Temp);
             using var vertexQuadrics = new NativeArray<ErrorQuadric>(3, Allocator.Temp);
+            using var indices = new NativeArray<uint>(new uint[] { 0, 1, 1 }, Allocator.Temp);
+            using var mask = new NativeBitArray(2, Allocator.Temp);
+            if (preservedBone >= 0) mask.Set(preservedBone, true);
+            bool skipBoundary = preserveBorders || preservedBone == 0;
             new ComputeVertexErrorQuadricsJob
             {
                 VertexPositionBuffer = vertices,
                 Triangles = triangles,
                 VertexContainingTriangles = containingTriangles,
                 Edges = edges,
+                VertexBlendIndicesBuffer = indices,
+                PreserveBorderEdgesBoneIndices = mask,
                 PreserveBorderEdges = preserveBorders,
                 TriangleErrorQuadrics = faceQuadrics,
                 TriangleNormals = triangleNormals,
@@ -81,8 +89,8 @@ namespace Meshia.MeshSimplification.Tests
             }.Execute(0);
 
             var quadric = vertexQuadrics[0];
-            Assert.That(quadric.ComputeError(new float3(0.5f, 0, 0)), Is.EqualTo(secondEdgeOpen && !missingNormal && !preserveBorders ? 0.25f : 0f).Within(1e-6f));
-            Assert.That(quadric.ComputeError(new float3(0, 0.5f, 0)), Is.EqualTo(missingNormal || preserveBorders ? 0f : 0.25f).Within(1e-6f));
+            Assert.That(quadric.ComputeError(new float3(0.5f, 0, 0)), Is.EqualTo(secondEdgeOpen && !missingNormal && !skipBoundary ? 0.25f : 0f).Within(1e-6f));
+            Assert.That(quadric.ComputeError(new float3(0, 0.5f, 0)), Is.EqualTo(missingNormal || skipBoundary ? 0f : 0.25f).Within(1e-6f));
             Assert.That(quadric.ComputeError(new float3(0, 0, 0.5f)), Is.EqualTo(0.25f).Within(1e-6f));
         }
 
