@@ -19,6 +19,8 @@ namespace Meshia.MeshSimplification
         public NativeHashSet<int2> Edges;
         [ReadOnly]
         public NativeArray<ErrorQuadric> TriangleErrorQuadrics;
+        [ReadOnly]
+        public NativeArray<float3> TriangleNormals;
         [WriteOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         ErrorQuadric ComputeBoundaryQuadric(int2 edge, float3 anchor, float3 faceNormal)
@@ -63,10 +65,8 @@ namespace Meshia.MeshSimplification
                 {
                     // A plane containing the boundary edge penalizes motion across it,
                     // while the face quadric handles motion perpendicular to the surface.
-                    var a = VertexPositionBuffer[triangle.x];
-                    var b = VertexPositionBuffer[triangle.y];
-                    var c = VertexPositionBuffer[triangle.z];
-                    var faceNormal = math.normalizesafe(math.cross(b - a, c - a));
+                    var faceNormal = TriangleNormals[triangleIndex];
+                    if (!math.all(math.isfinite(faceNormal))) continue;
                     if (boundary0) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c0, vertexPosition, faceNormal);
                     if (boundary1) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c1, vertexPosition, faceNormal);
                 }
