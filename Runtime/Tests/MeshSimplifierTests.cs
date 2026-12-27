@@ -37,6 +37,7 @@ namespace Meshia.MeshSimplification.Tests
                     bone => new BoneWeight { boneIndex0 = bone, weight0 = 1f }),
             };
             var skin = source.boneWeights;
+            skin[6] = new BoneWeight { boneIndex0 = 3, weight0 = 1f };
             skin[8] = new BoneWeight { boneIndex0 = 0, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.5f };
             source.boneWeights = skin;
             var first = new Mesh();

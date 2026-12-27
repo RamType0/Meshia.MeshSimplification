@@ -28,6 +28,12 @@ namespace Meshia.MeshSimplification
             for (int i = 0; i < count; ++i)
                 SeamVertexPartners[i] = -1;
 
+            if (GeometryParents.IsCreated)
+            {
+                BuildGeometryParents(count);
+                return;
+            }
+
             using var boundaryEdges = new NativeList<int2>(Allocator.Temp);
             using var seenVertices = new NativeBitArray(count, Allocator.Temp);
             using var groupsByPosition = new NativeParallelMultiHashMap<float3, int>(0, Allocator.Temp);
@@ -42,28 +48,85 @@ namespace Meshia.MeshSimplification
 
             // Classify only after all endpoint matches are known. A seam endpoint
             // that also belongs to an unmatched edge stays marked as a border vertex.
-            if (GeometryParents.IsCreated)
-            {
-                GeometryParents.ResizeUninitialized(count);
-                for (int vertex = 0; vertex < count; vertex++) GeometryParents[vertex] = vertex;
-            }
             VertexIsBorderEdgeBits.Resize(count);
             VertexIsBorderEdgeBits.Clear();
             foreach (var edge in boundaryEdges)
             {
-                if (IsPairedSeamEdge(edge, out var opposite))
-                {
-                    if (GeometryParents.IsCreated)
-                    {
-                        GeometryParents[math.max(edge.x, opposite.y)] = math.min(edge.x, opposite.y);
-                        GeometryParents[math.max(edge.y, opposite.x)] = math.min(edge.y, opposite.x);
-                    }
-                    continue;
-                }
-                OpenBoundaryEdges.Add(edge);
-                VertexIsBorderEdgeBits.Set(edge.x, true);
-                VertexIsBorderEdgeBits.Set(edge.y, true);
+                if (IsPairedSeamEdge(edge)) continue;
+                MarkOpenEdge(edge);
             }
+        }
+
+        struct EdgeIncidence
+        {
+            public int2 First, Second;
+            public int Count;
+        }
+
+        static int2 EdgeKey(int vertexA, int vertexB) => new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
+
+        void BuildGeometryParents(int count)
+        {
+            GeometryParents.ResizeUninitialized(count);
+            VertexIsBorderEdgeBits.Resize(count);
+            VertexIsBorderEdgeBits.Clear();
+            using var positions = new NativeHashMap<float3, int>(count, Allocator.Temp);
+            using var positionIds = new NativeArray<int>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            using var incidence = new NativeHashMap<int2, EdgeIncidence>(Edges.Count, Allocator.Temp);
+            using var stitched = new NativeHashSet<int2>(0, Allocator.Temp);
+            for (int wedge = 0; wedge < count; wedge++)
+            {
+                GeometryParents[wedge] = wedge;
+                var position = VertexPositionBuffer[wedge];
+                positionIds.AsSpan()[wedge] = IsDiscardedVertex(wedge) || !math.all(math.isfinite(position)) || positions.TryAdd(position, wedge)
+                    ? wedge : positions[position];
+            }
+            foreach (var triangle in Triangles)
+            {
+                if (triangle.x == triangle.y || triangle.y == triangle.z || triangle.z == triangle.x) continue;
+                for (int corner = 0; corner < 3; corner++)
+                {
+                    int a = triangle[corner], b = triangle[(corner + 1) % 3];
+                    var key = EdgeKey(positionIds[a], positionIds[b]);
+                    incidence.TryGetValue(key, out var edge);
+                    if (edge.Count == 0) edge.First = new int2(a, b);
+                    else if (edge.Count == 1) edge.Second = new int2(a, b);
+                    edge.Count++;
+                    incidence[key] = edge;
+                }
+            }
+
+            int stride = count == 0 ? 0 : VertexBlendWeightBuffer.Length / count;
+            foreach (var entry in incidence)
+            {
+                var edge = entry.Value;
+                if (edge.Count != 2 || entry.Key.x == entry.Key.y) continue;
+                int a = edge.First.x, b = edge.First.y, c = edge.Second.y, d = edge.Second.x;
+                if (positionIds[a] != positionIds[c] || positionIds[b] != positionIds[d]) continue;
+                if ((a == c && b == d) || !BoneWeightsEqual(a, c, stride) || !BoneWeightsEqual(b, d, stride)) continue;
+                JoinGeometry(a, c);
+                JoinGeometry(b, d);
+                stitched.Add(edge.First);
+                stitched.Add(edge.Second);
+            }
+            foreach (var edge in Edges)
+                if (!Edges.Contains(edge.yx) && !stitched.Contains(edge)) MarkOpenEdge(edge);
+        }
+
+        bool IsDiscardedVertex(int vertex) => VertexIsDiscardedBits.IsSet(vertex);
+
+        void MarkOpenEdge(int2 edge)
+        {
+            OpenBoundaryEdges.Add(edge);
+            VertexIsBorderEdgeBits.Set(edge.x, true);
+            VertexIsBorderEdgeBits.Set(edge.y, true);
+        }
+
+        void JoinGeometry(int a, int b)
+        {
+            while (a != GeometryParents[a]) a = GeometryParents[a];
+            while (b != GeometryParents[b]) b = GeometryParents[b];
+            GeometryParents[math.max(a, b)] = math.min(a, b);
         }
 
         void RegisterEndpoint(int vertex, NativeBitArray seenVertices, NativeParallelMultiHashMap<float3, int> groupsByPosition, int stride)
@@ -122,19 +185,12 @@ namespace Meshia.MeshSimplification
             return positiveA == positiveB;
         }
 
-        bool IsPairedSeamEdge(int2 edge, out int2 opposite)
+        bool IsPairedSeamEdge(int2 edge)
         {
-            opposite = default;
             int a = edge.x, b = edge.y;
             int c = SeamVertexPartners[a], d = SeamVertexPartners[b];
-            if (GeometryParents.IsCreated)
-            {
-                if (c == -1) c = a;
-                if (d == -1) d = b;
-            }
-            if (c < 0 || d < 0 || c == b || d == a || (a == c && b == d)) return false;
-            opposite = new(d, c);
-            return Edges.Contains(opposite) && !Edges.Contains(new(c, d)) &&
+            if (c < 0 || d < 0 || c == b || d == a) return false;
+            return Edges.Contains(new(d, c)) && !Edges.Contains(new(c, d)) &&
                 HasSingleIncidentFace(a, b) && HasSingleIncidentFace(d, c);
         }
 
