@@ -492,7 +492,12 @@ namespace Meshia.MeshSimplification
             var constructEdges = ScheduleConstructEdges(out var edges, Triangles, constructTriangles, Allocator);
 
             var constructVertexIsDiscardedBits = ScheduleInitializeVertexIsDiscardedBits(meshData, dependency, constructVertexContainingTrianglesAndTriangleDiscardedBits);
-            var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, constructEdges, Allocator);
+            NativeList<int2> undirectedEdges = new(Allocator);
+            var collectUndirectedEdges = new CollectUndirectedEdgesJob
+            {
+                DirectedEdges = edges,
+                UndirectedEdges = undirectedEdges,
+            }.Schedule(constructEdges);
 
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
@@ -512,13 +517,13 @@ namespace Meshia.MeshSimplification
             var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, openBoundaryEdges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexBlendWeightBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, constructTriangleNormalsAndErrorQuadrics);
 
             openBoundaryEdges.Dispose(constructVertexErrorQuadrics);
-            edges.Dispose(JobHandle.CombineDependencies(constructMergePairs, classifyBoundaries));
+            edges.Dispose(JobHandle.CombineDependencies(collectUndirectedEdges, classifyBoundaries));
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(meshData, mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, constructMergePairs);
+            var constructVertexMerges = ScheduleInitializeVertexMerges(undirectedEdges, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, collectUndirectedEdges);
 
-            mergePairs.Dispose(constructVertexMerges);
+            undirectedEdges.Dispose(constructVertexMerges);
 
             return stackalloc[]
             {
@@ -614,7 +619,6 @@ namespace Meshia.MeshSimplification
                 BlendShapes = blendShapes,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
-                VertexContainingSubMeshIndices = VertexContainingSubMeshIndices.AsDeferredJobArray(),
                 VertexVersions = VertexVersions.AsDeferredJobArray(),
                 Triangles = Triangles.AsDeferredJobArray(),
                 TriangleNormals = TriangleNormals.AsDeferredJobArray(),
@@ -862,16 +866,6 @@ namespace Meshia.MeshSimplification
                 VertexIsDiscardedBits = VertexIsDiscardedBits,
             }.Schedule(JobHandle.CombineDependencies(meshDependency, vertexContainingTrianglesDependency));
         }
-        static JobHandle ScheduleConstructMergePairs(out NativeList<int2> mergePairs, NativeHashSet<int2> edges, JobHandle dependency, AllocatorManager.AllocatorHandle allocator)
-        {
-            mergePairs = new(allocator);
-            return new CollectMergePairsJob
-            {
-                Edges = edges,
-                MergePairs = mergePairs,
-            }.Schedule(dependency);
-        }
-
         JobHandle ScheduleClassifyBoundaries(
             Mesh.MeshData mesh,
             NativeHashSet<int2> edges,
@@ -1007,7 +1001,6 @@ namespace Meshia.MeshSimplification
             return computeVertexErrorQuadricsJob;
         }
         JobHandle ScheduleInitializeVertexMerges(
-            Mesh.MeshData meshData,
             NativeList<int2> edges,
             NativeBitArray preserveBorderEdgesBoneIndices,
             JobHandle vertexPositionBufferDependency,

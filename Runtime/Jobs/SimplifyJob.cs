@@ -39,9 +39,6 @@ namespace Meshia.MeshSimplification
         public NativeArray<float> VertexBlendWeightBuffer;
         public NativeArray<uint> VertexBlendIndicesBuffer;
 
-        public NativeArray<uint> VertexContainingSubMeshIndices;
-
-
         public NativeList<BlendShapeData> BlendShapes;
 
         public NativeArray<int3> Triangles;
