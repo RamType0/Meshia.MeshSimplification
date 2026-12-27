@@ -534,16 +534,24 @@ namespace Meshia.MeshSimplification
             var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
 
             var constructVertexIsBorderEdgeBits = ScheduleInitializeVertexIsBorderEdgeBits(meshData, edges, dependency, constructEdges);
-            // Fixed for this input, including across repeated ScheduleSimplify calls.
-            var findSeamVertexPartners = options.SynchronizeSeamCollapses
-                ? new FindSeamVertexPartnersJob
+            var openBoundaryEdges = edges;
+            var classifyBoundaries = constructVertexIsBorderEdgeBits;
+            if (options.SynchronizeSeamCollapses)
+            {
+                // Fixed for this input, including across repeated ScheduleSimplify calls.
+                openBoundaryEdges = new(0, Allocator);
+                classifyBoundaries = new FindSeamVertexPartnersJob
                 {
                     VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                     VertexIsDiscardedBits = VertexIsDiscardedBits,
                     VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                    Edges = edges,
+                    Triangles = Triangles.AsDeferredJobArray(),
+                    VertexContainingTriangles = VertexContainingTriangles,
+                    OpenBoundaryEdges = openBoundaryEdges,
                     SeamVertexPartners = SeamVertexPartners,
-                }.Schedule(JobHandle.CombineDependencies(constructVertexPositionBuffer, constructVertexIsDiscardedBits, constructVertexIsBorderEdgeBits))
-                : default;
+                }.Schedule(JobHandle.CombineDependencies(constructVertexPositionBuffer, constructVertexIsDiscardedBits, constructVertexIsBorderEdgeBits));
+            }
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
@@ -555,13 +563,15 @@ namespace Meshia.MeshSimplification
             }.Schedule(JobHandle.CombineDependencies(constructVertexBlendWeightBuffer,
                 constructVertexBlendIndicesBuffer, constructVertexIsDiscardedBits));
 
-            var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, edges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexBlendWeightBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructEdges, constructTriangleNormalsAndErrorQuadrics);
+            var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, openBoundaryEdges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexBlendWeightBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, JobHandle.CombineDependencies(constructEdges, classifyBoundaries), constructTriangleNormalsAndErrorQuadrics);
 
-            edges.Dispose(JobHandle.CombineDependencies(constructMergePairs, constructVertexIsBorderEdgeBits, constructVertexErrorQuadrics));
+            if (options.SynchronizeSeamCollapses)
+                openBoundaryEdges.Dispose(constructVertexErrorQuadrics);
+            edges.Dispose(JobHandle.CombineDependencies(constructMergePairs, classifyBoundaries, constructVertexErrorQuadrics));
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(meshData, mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, constructVertexIsBorderEdgeBits, constructMergePairs);
+            var constructVertexMerges = ScheduleInitializeVertexMerges(meshData, mergePairs, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, constructMergePairs);
 
             mergePairs.Dispose(constructVertexMerges);
 
@@ -600,11 +610,10 @@ namespace Meshia.MeshSimplification
                 constructVertexContainingTrianglesAndTriangleDiscardedBits,
 
                 constructVertexIsDiscardedBits,
-                constructVertexIsBorderEdgeBits,
+                classifyBoundaries,
 
                 collectSmartLinks,
                 constructVertexMerges,
-                findSeamVertexPartners,
 
             }.CombineDependencies();
 
@@ -1071,6 +1080,7 @@ namespace Meshia.MeshSimplification
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 PreserveBorderEdges = Options.PreserveBorderEdges,
                 Edges = edges,
+                EdgesAreOpenBoundaries = Options.SynchronizeSeamCollapses,
                 TriangleNormals = TriangleNormals.AsDeferredJobArray(),
                 TriangleErrorQuadrics = triangleErrorQuadrics.AsDeferredJobArray(),
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),

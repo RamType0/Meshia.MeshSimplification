@@ -40,6 +40,54 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(quadrics[0].ComputeError(float3.zero), Is.EqualTo(valid ? 1f : 0f));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void OnlyOppositeSeamEdgesAreExcludedFromOpenBoundaries(bool oppositeWinding)
+        {
+            using var vertices = new NativeArray<float3>(new[]
+            {
+                new float3(0, 0, 0), new float3(1, 0, 0), new float3(0, 1, 0),
+                new float3(0, 0, 0), new float3(1, 0, 0), new float3(0, -1, 0),
+            }, Allocator.Temp);
+            using var triangles = new NativeArray<int3>(new[]
+            {
+                new int3(0, 1, 2), oppositeWinding ? new int3(4, 3, 5) : new int3(3, 4, 5),
+            }, Allocator.Temp);
+            using var edges = new NativeHashSet<int2>(6, Allocator.Temp);
+            using var containingTriangles = new NativeParallelMultiHashMap<int, int>(6, Allocator.Temp);
+            for (int i = 0; i < triangles.Length; i++)
+            {
+                var triangle = triangles[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    edges.Add(new int2(triangle[j], triangle[(j + 1) % 3]));
+                    containingTriangles.Add(triangle[j], i);
+                }
+            }
+
+            using var discarded = new NativeBitArray(6, Allocator.Temp);
+            using var border = new NativeBitArray(6, Allocator.Temp);
+            border.SetBits(0, true, 6);
+            using var partners = new NativeList<int>(Allocator.Temp);
+            using var open = new NativeHashSet<int2>(6, Allocator.Temp);
+            new FindSeamVertexPartnersJob
+            {
+                VertexPositionBuffer = vertices,
+                VertexIsDiscardedBits = discarded,
+                VertexIsBorderEdgeBits = border,
+                VertexContainingTriangles = containingTriangles,
+                Triangles = triangles,
+                Edges = edges,
+                SeamVertexPartners = partners,
+                OpenBoundaryEdges = open,
+            }.Execute();
+
+            Assert.That(open.Count, Is.EqualTo(oppositeWinding ? 4 : 6));
+            Assert.That(open.Contains(new int2(0, 1)), Is.EqualTo(!oppositeWinding));
+            Assert.That(open.Contains(new int2(1, 2)), Is.True);
+            Assert.That(border.CountBits(0, 6), Is.EqualTo(6), "All vertices also touch an unmatched edge.");
+        }
+
         [TestCase(false, false, false, -1, 1f)]
         [TestCase(true, false, false, -1, 1f)]
         [TestCase(true, false, true, -1, 1f)]
