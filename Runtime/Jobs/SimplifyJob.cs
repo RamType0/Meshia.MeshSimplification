@@ -69,7 +69,7 @@ namespace Meshia.MeshSimplification
         public NativeList<int> SeamVertexPartners;
         private int VertexCount;
         private int TriangleCount;
-        MergeFactory MergeFactory => new()
+        readonly MergeFactory MergeFactory => new()
         {
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
