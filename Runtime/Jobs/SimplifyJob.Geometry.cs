@@ -179,12 +179,9 @@ namespace Meshia.MeshSimplification
                 var g = GeometryTriangle(t);
                 if (math.any(g == other)) continue;
                 int i = g.x == v ? 0 : g.y == v ? 1 : 2;
-                var x = VertexPositionBuffer[g[(i + 1) % 3]] - position;
-                var y = VertexPositionBuffer[g[(i + 2) % 3]] - position;
-                var original = TriangleNormals[t];
-                if (!math.any(original != float3.zero)) continue;
-                var normal = math.normalize(math.cross(x, y));
-                if (!(math.dot(normal, original) >= Options.MinNormalDot)) return false;
+                if (!IsTriangleNormalValid(t, position,
+                    VertexPositionBuffer[g[(i + 1) % 3]], VertexPositionBuffer[g[(i + 2) % 3]]))
+                    return false;
             }
             return true;
         }
