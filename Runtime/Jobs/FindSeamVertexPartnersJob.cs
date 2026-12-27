@@ -61,7 +61,7 @@ namespace Meshia.MeshSimplification
 
             foreach (int first in groupsByPosition.GetValuesForKey(position))
             {
-                if (!EqualBoneWeights(first, vertex, stride)) continue;
+                if (!BoneWeightsEqual(first, vertex, stride)) continue;
                 int previous = SeamVertexPartners[first];
                 if (previous == -1)
                 {
@@ -80,7 +80,7 @@ namespace Meshia.MeshSimplification
             groupsByPosition.Add(position, vertex);
         }
 
-        bool EqualBoneWeights(int a, int b, int stride)
+        bool BoneWeightsEqual(int a, int b, int stride)
         {
             int positiveA = 0, positiveB = 0;
             for (int i = 0; i < stride; ++i)
