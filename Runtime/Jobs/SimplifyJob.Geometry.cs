@@ -58,7 +58,7 @@ namespace Meshia.MeshSimplification
                     VertexErrorQuadrics[vertex] += VertexErrorQuadrics[wedge];
                     VertexErrorQuadrics[wedge] = default;
                 }
-                if (!IsDiscardedVertex(wedge) && (SeamVertexPartners[wedge] == -2 || factory.IsVertexPreserved(wedge)))
+                if (SeamVertexPartners[wedge] == -2 || factory.IsVertexPreserved(wedge))
                     GeometryLocked[vertex] = 1;
             }
             for (int triangle = 0; triangle < Triangles.Length; triangle++)

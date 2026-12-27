@@ -21,23 +21,23 @@ namespace Meshia.MeshSimplification.Tests
             {
                 vertices = new[]
                 {
-                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(0, 1, 0), new Vector3(2, 1, 0),
-                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(0, -1, 0), new Vector3(2, -1, 0),
+                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(-1, 1, 0), new Vector3(2, 1, 0),
+                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(-1, -1, 0), new Vector3(2, -1, 0),
                     new Vector3(3, 0, 0),
                 },
                 uv = new[]
                 {
-                    new Vector2(0, 0), new Vector2(2, 0), new Vector2(0, 1), new Vector2(2, 1),
-                    new Vector2(4, 0), new Vector2(6, 0), new Vector2(4, -1), new Vector2(6, -1),
+                    new Vector2(0, 0), new Vector2(2, 0), new Vector2(-1, 1), new Vector2(2, 1),
+                    new Vector2(4, 0), new Vector2(6, 0), new Vector2(3, -1), new Vector2(6, -1),
                     new Vector2(3, 0),
                 },
-                triangles = new[] { 0, 1, 2, 1, 3, 2, 5, 4, 6, 5, 6, 7, 1, 8, 3 },
+                triangles = new[] { 0, 1, 2, 1, 3, 2, 5, 4, 6, 5, 6, 7, 0, 2, 6, 1, 8, 3 },
                 bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity, Matrix4x4.identity, Matrix4x4.identity },
                 boneWeights = System.Array.ConvertAll(new[] { 0, 0, 1, 2, 0, 0, 1, 2, 3 },
                     bone => new BoneWeight { boneIndex0 = bone, weight0 = 1f }),
             };
             var skin = source.boneWeights;
-            skin[2] = new BoneWeight { boneIndex0 = 0, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.5f };
+            skin[8] = new BoneWeight { boneIndex0 = 0, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.5f };
             source.boneWeights = skin;
             var first = new Mesh();
             var second = new Mesh();
@@ -47,13 +47,13 @@ namespace Meshia.MeshSimplification.Tests
                 options.EnableSmartLink = false;
                 options.UseBarycentricCoordinateInterpolation = useBarycentric;
                 options.BoneWeightDifferenceCost = 100f;
-                var target = new MeshSimplificationTarget { Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 3 };
+                var target = new MeshSimplificationTarget { Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 4 };
                 MeshSimplifier.Simplify(source, target, options, first);
-                Assert.That(first.triangles.Length, Is.EqualTo(9));
+                Assert.That(first.triangles.Length, Is.EqualTo(12));
                 var initialPair = FindSharedChartPoint(first);
-                target.Value = 2;
+                target.Value = 3;
                 MeshSimplifier.Simplify(source, target, options, second);
-                Assert.That(second.triangles.Length, Is.EqualTo(6));
+                Assert.That(second.triangles.Length, Is.EqualTo(9));
                 var finalPair = FindSharedChartPoint(second);
                 Assert.That(finalPair, Is.Not.EqualTo(initialPair), "The shared geometry must be able to move on the second collapse");
             }
@@ -83,21 +83,21 @@ namespace Meshia.MeshSimplification.Tests
 
         [TestCase(false)]
         [TestCase(true)]
-        public void SynchronizedSeamCollapseInterpolatesEachSideUv(bool useBarycentric)
+        public void SharedSeamCollapseInterpolatesEachSideUv(bool useBarycentric)
         {
             var source = new Mesh
             {
                 vertices = new[]
                 {
-                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(0, 1, 0), new Vector3(2, 1, 0),
-                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(0, -1, 0), new Vector3(2, -1, 0),
+                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(-1, 1, 0), new Vector3(2, 1, 0),
+                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(-1, -1, 0), new Vector3(2, -1, 0),
                 },
                 uv = new[]
                 {
-                    new Vector2(0, 0), new Vector2(2, 0), new Vector2(0, 1), new Vector2(2, 1),
-                    new Vector2(4, 0), new Vector2(6, 0), new Vector2(4, -1), new Vector2(6, -1),
+                    new Vector2(0, 0), new Vector2(2, 0), new Vector2(-1, 1), new Vector2(2, 1),
+                    new Vector2(4, 0), new Vector2(6, 0), new Vector2(3, -1), new Vector2(6, -1),
                 },
-                triangles = new[] { 0, 1, 2, 1, 3, 2, 5, 4, 6, 5, 6, 7 },
+                triangles = new[] { 0, 1, 2, 1, 3, 2, 5, 4, 6, 5, 6, 7, 0, 2, 6 },
                 bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity, Matrix4x4.identity },
                 boneWeights = System.Array.ConvertAll(new[] { 0, 0, 1, 2, 0, 0, 1, 2 },
                     bone => new BoneWeight { boneIndex0 = bone, weight0 = 1f }),
@@ -112,17 +112,22 @@ namespace Meshia.MeshSimplification.Tests
                 options.BoneWeightDifferenceCost = 100f;
                 var target = new MeshSimplificationTarget
                 {
-                    Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 2,
+                    Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 3,
                 };
                 MeshSimplifier.Simplify(source, target, options, destination);
 
-                Assert.That(destination.triangles.Length, Is.EqualTo(6));
+                Assert.That(destination.triangles.Length, Is.EqualTo(9));
                 var positions = destination.vertices;
                 var uvs = destination.uv;
+                var shared = FindSharedChartPoint(destination);
                 var seamUvs = new List<Vector2>();
                 for (int i = 0; i < positions.Length; ++i)
-                    if ((positions[i] - Vector3.right).sqrMagnitude < 1e-8f) seamUvs.Add(uvs[i]);
-                CollectionAssert.AreEquivalent(new[] { new Vector2(1, 0), new Vector2(5, 0) }, seamUvs);
+                    if (positions[i].Equals(shared)) seamUvs.Add(uvs[i]);
+                Assert.That(seamUvs.Count, Is.EqualTo(2));
+                float expectedX = useBarycentric ? shared.x : Mathf.Clamp(shared.x, 0f, 2f);
+                float minX = Mathf.Min(seamUvs[0].x, seamUvs[1].x);
+                Assert.That(minX, Is.EqualTo(expectedX).Within(1e-5f));
+                Assert.That(Mathf.Abs(seamUvs[0].x - seamUvs[1].x), Is.EqualTo(4f).Within(1e-5f));
             }
             finally
             {
