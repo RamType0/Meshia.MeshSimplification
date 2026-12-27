@@ -286,7 +286,7 @@ namespace Meshia.MeshSimplification
             if (!Options.SynchronizeSeamCollapses) return IsValidSingleMerge(merge);
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
             if (!IsSeamVertex(a) && !IsSeamVertex(b))
-                return IsValidSingleMerge(merge) && PreservesOtherSeamVertices(a, b);
+                return IsValidSingleMerge(merge);
             if (!HasValidVersion(merge) || IsDiscardedVertex(a) || IsDiscardedVertex(b))
                 return false;
 
@@ -299,14 +299,20 @@ namespace Meshia.MeshSimplification
                 return false;
             int direction = BoundaryDirection(a, b, c, d);
             if (direction == 0 || BoundaryDirection(c, d, a, b) != -direction ||
-                !EqualDeformation(a, c) || !EqualDeformation(b, d) ||
-                !PreservesOtherSeamVertices(a, b) || !PreservesOtherSeamVertices(c, d))
+                !EqualDeformation(a, c) || !EqualDeformation(b, d))
                 return false;
 
             if (merge.IsSynchronizedSeamCollapse)
-                return merge.PartnerVertexAVersion == VertexVersions[c] && merge.PartnerVertexBVersion == VertexVersions[d] &&
-                    IsValidSingleMerge(merge) && IsValidSingleMerge(GetPartnerMerge(merge));
+                return IsValidSingleMerge(merge) && IsValidSingleMerge(GetPartnerMerge(merge));
 
+            // The original candidate's position is for a single merge, not the seam pair.
+            if (PreservesOtherSeamVertices(a, b) && PreservesOtherSeamVertices(c, d))
+                EnqueueSynchronizedSeamCollapse(merge, a, b, c, d);
+            return false;
+        }
+
+        void EnqueueSynchronizedSeamCollapse(VertexMerge merge, int a, int b, int c, int d)
+        {
             // Reinsert with the combined geometric QEM cost. Retain the destination's
             // attributes on each chart, so both skinning and morph positions stay matched.
             var q = VertexErrorQuadrics[a] + VertexErrorQuadrics[b] + VertexErrorQuadrics[c] + VertexErrorQuadrics[d];
@@ -326,7 +332,7 @@ namespace Meshia.MeshSimplification
                 merge.Position = posA;
                 merge.Cost = math.max(0, costA);
             }
-            if (!math.isfinite(costA) || !math.isfinite(costB)) return false;
+            if (!math.isfinite(costA) || !math.isfinite(costB)) return;
             merge.VertexAIndex = a;
             merge.VertexBIndex = b;
             merge.VertexAVersion = VertexVersions[a];
@@ -334,7 +340,6 @@ namespace Meshia.MeshSimplification
             merge.PartnerVertexAVersion = VertexVersions[c];
             merge.PartnerVertexBVersion = VertexVersions[d];
             VertexMerges.Enqueue(merge);
-            return false;
         }
 
         readonly VertexMerge GetPartnerMerge(VertexMerge merge)
@@ -375,7 +380,7 @@ namespace Meshia.MeshSimplification
             {
                 return false;
             }
-            return true;
+            return !Options.SynchronizeSeamCollapses || PreservesOtherSeamVertices(vertexA, vertexB);
         }
 
         private readonly bool HasValidVersion(VertexMerge merge)
