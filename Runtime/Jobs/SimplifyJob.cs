@@ -20,7 +20,7 @@ namespace Meshia.MeshSimplification
             public static readonly ProfilerMarker ResolveMergedVertexReferences = new(nameof(ResolveMergedVertexReferences));
             public static readonly ProfilerMarker CollectMergedVertexContainingTriangles = new(nameof(CollectMergedVertexContainingTriangles));
             public static readonly ProfilerMarker RecomputeMerges = new(nameof(RecomputeMerges));
-            public static readonly ProfilerMarker ApplyMerge = new(nameof(ApplyMerge));
+            public static readonly ProfilerMarker ApplySingleMerge = new(nameof(ApplySingleMerge));
             public static readonly ProfilerMarker DiscardNonReferencedVertices = new(nameof(DiscardNonReferencedVertices));
         }
         public NativeArray<float3> VertexPositionBuffer;
@@ -102,7 +102,7 @@ namespace Meshia.MeshSimplification
                         {
                             if (IsValidMerge(merge))
                             {
-                                ApplyCandidate(merge);
+                                ApplyMerge(merge);
                             }
                         }
                     }
@@ -114,7 +114,7 @@ namespace Meshia.MeshSimplification
                         {
                             if (IsValidMerge(merge))
                             {
-                                ApplyCandidate(merge);
+                                ApplyMerge(merge);
                             }
                         }
                     }
@@ -154,7 +154,7 @@ namespace Meshia.MeshSimplification
                             VertexMerges.Dequeue();
                             if (IsValidMerge(merge))
                             {
-                                ApplyCandidate(merge);
+                                ApplyMerge(merge);
                                 totalError += merge.Cost;
                             }
                         }
@@ -170,7 +170,7 @@ namespace Meshia.MeshSimplification
                             VertexMerges.Dequeue();
                             if (IsValidMerge(merge))
                             {
-                                ApplyCandidate(merge);
+                                ApplyMerge(merge);
                                 totalError += merge.Cost;
                             }
                         }
@@ -184,7 +184,7 @@ namespace Meshia.MeshSimplification
                         {
                             if (IsValidMerge(merge))
                             {
-                                ApplyCandidate(merge);
+                                ApplyMerge(merge);
                             }
                         }
                     }
@@ -196,7 +196,7 @@ namespace Meshia.MeshSimplification
                         {
                             if (IsValidMerge(merge))
                             {
-                                ApplyCandidate(merge);
+                                ApplyMerge(merge);
                             }
                         }
                     }
@@ -317,15 +317,15 @@ namespace Meshia.MeshSimplification
             return merge;
         }
 
-        void ApplyCandidate(VertexMerge merge)
+        void ApplyMerge(VertexMerge merge)
         {
             if (merge.IsSynchronizedSeamCollapse)
             {
                 var other = GetPartnerMerge(merge);
                 // Refresh candidates only after both sides have their new geometry and versions.
                 using var seamEdges = new NativeList<int2>(Allocator.Temp);
-                ApplyMerge(merge, seamEdges);
-                ApplyMerge(other, seamEdges);
+                ApplySingleMerge(merge, seamEdges);
+                ApplySingleMerge(other, seamEdges);
                 using var queued = new NativeHashSet<int2>(seamEdges.Length, Allocator.Temp);
                 foreach (var edge in seamEdges)
                 {
@@ -336,7 +336,7 @@ namespace Meshia.MeshSimplification
                 }
             }
             else
-                ApplyMerge(merge);
+                ApplySingleMerge(merge);
         }
 
         readonly bool IsValidSingleMerge(VertexMerge merge)
@@ -437,9 +437,9 @@ namespace Meshia.MeshSimplification
             }
 
         }
-        void ApplyMerge(VertexMerge merge, NativeList<int2> seamEdges = default)
+        void ApplySingleMerge(VertexMerge merge, NativeList<int2> seamEdges = default)
         {
-            using (ProfilerMarkers.ApplyMerge.Auto())
+            using (ProfilerMarkers.ApplySingleMerge.Auto())
             {
 
                 var vertexA = merge.VertexAIndex;
