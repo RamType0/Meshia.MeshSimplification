@@ -66,8 +66,7 @@ namespace Meshia.MeshSimplification.Tests
             }
 
             using var discarded = new NativeBitArray(6, Allocator.Temp);
-            using var border = new NativeBitArray(6, Allocator.Temp);
-            border.SetBits(0, true, 6);
+            using var border = new NativeBitArray(0, Allocator.Temp);
             using var partners = new NativeList<int>(Allocator.Temp);
             using var open = new NativeHashSet<int2>(6, Allocator.Temp);
             new FindSeamVertexPartnersJob

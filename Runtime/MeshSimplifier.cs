@@ -533,9 +533,8 @@ namespace Meshia.MeshSimplification
 
             var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
 
-            var constructVertexIsBorderEdgeBits = ScheduleInitializeVertexIsBorderEdgeBits(meshData, edges, dependency, constructEdges);
             var openBoundaryEdges = edges;
-            var classifyBoundaries = constructVertexIsBorderEdgeBits;
+            JobHandle classifyBoundaries;
             if (options.SynchronizeSeamCollapses)
             {
                 // Fixed for this input, including across repeated ScheduleSimplify calls.
@@ -550,7 +549,11 @@ namespace Meshia.MeshSimplification
                     VertexContainingTriangles = VertexContainingTriangles,
                     OpenBoundaryEdges = openBoundaryEdges,
                     SeamVertexPartners = SeamVertexPartners,
-                }.Schedule(JobHandle.CombineDependencies(constructVertexPositionBuffer, constructVertexIsDiscardedBits, constructVertexIsBorderEdgeBits));
+                }.Schedule(JobHandle.CombineDependencies(constructVertexPositionBuffer, constructVertexIsDiscardedBits, constructEdges));
+            }
+            else
+            {
+                classifyBoundaries = ScheduleInitializeVertexIsBorderEdgeBits(meshData, edges, dependency, constructEdges);
             }
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);

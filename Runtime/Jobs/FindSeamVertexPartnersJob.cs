@@ -22,37 +22,51 @@ namespace Meshia.MeshSimplification
         {
             int count = VertexPositionBuffer.Length;
             SeamVertexPartners.ResizeUninitialized(count);
-            using var first = new NativeHashMap<float3, int>(count, Allocator.Temp);
             for (int i = 0; i < count; ++i)
-            {
                 SeamVertexPartners[i] = -1;
-                if (VertexIsDiscardedBits.IsSet(i) || !VertexIsBorderEdgeBits.IsSet(i))
-                    continue;
-                var position = VertexPositionBuffer[i];
-                if (!math.all(math.isfinite(position)) || first.TryAdd(position, i))
-                    continue;
-                int j = first[position];
-                int previous = SeamVertexPartners[j];
-                if (previous == -1)
-                {
-                    SeamVertexPartners[j] = i;
-                    SeamVertexPartners[i] = j;
-                }
-                else
-                {
-                    if (previous >= 0) SeamVertexPartners[previous] = -2;
-                    SeamVertexPartners[j] = SeamVertexPartners[i] = -2;
-                }
-            }
-            // Classify edges before rebuilding the vertex flags: a seam endpoint can
-            // also belong to an unmatched boundary edge and must stay marked there.
-            VertexIsBorderEdgeBits.Clear();
+
+            using var boundaryEdges = new NativeList<int2>(Allocator.Temp);
+            using var seenVertices = new NativeBitArray(count, Allocator.Temp);
+            using var firstByPosition = new NativeHashMap<float3, int>(0, Allocator.Temp);
             foreach (var edge in Edges)
             {
-                if (Edges.Contains(edge.yx) || IsPairedSeamEdge(edge)) continue;
+                if (Edges.Contains(edge.yx)) continue;
+                boundaryEdges.Add(edge);
+                RegisterEndpoint(edge.x, seenVertices, firstByPosition);
+                RegisterEndpoint(edge.y, seenVertices, firstByPosition);
+            }
+
+            // Classify only after all endpoint matches are known. A seam endpoint
+            // that also belongs to an unmatched edge stays marked as a border vertex.
+            VertexIsBorderEdgeBits.Resize(count);
+            VertexIsBorderEdgeBits.Clear();
+            foreach (var edge in boundaryEdges)
+            {
+                if (IsPairedSeamEdge(edge)) continue;
                 OpenBoundaryEdges.Add(edge);
                 VertexIsBorderEdgeBits.Set(edge.x, true);
                 VertexIsBorderEdgeBits.Set(edge.y, true);
+            }
+        }
+
+        void RegisterEndpoint(int vertex, NativeBitArray seenVertices, NativeHashMap<float3, int> firstByPosition)
+        {
+            if (seenVertices.IsSet(vertex) || VertexIsDiscardedBits.IsSet(vertex)) return;
+            seenVertices.Set(vertex, true);
+            var position = VertexPositionBuffer[vertex];
+            if (!math.all(math.isfinite(position)) || firstByPosition.TryAdd(position, vertex)) return;
+
+            int first = firstByPosition[position];
+            int previous = SeamVertexPartners[first];
+            if (previous == -1)
+            {
+                SeamVertexPartners[first] = vertex;
+                SeamVertexPartners[vertex] = first;
+            }
+            else
+            {
+                if (previous >= 0) SeamVertexPartners[previous] = -2;
+                SeamVertexPartners[first] = SeamVertexPartners[vertex] = -2;
             }
         }
 
