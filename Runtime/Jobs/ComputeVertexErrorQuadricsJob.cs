@@ -16,7 +16,7 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         [ReadOnly]
-        public NativeHashSet<int2> Edges;
+        public NativeHashSet<int2> OpenBoundaryEdges;
         [ReadOnly]
         public NativeArray<ErrorQuadric> TriangleErrorQuadrics;
         [ReadOnly]
@@ -30,7 +30,6 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
-        public bool EdgesAreOpenBoundaries;
 
         ErrorQuadric ComputeBoundaryQuadric(int2 edge, float3 anchor, float3 faceNormal)
         {
@@ -39,8 +38,6 @@ namespace Meshia.MeshSimplification
             return math.lengthsq(normal) > 0f
                 ? new ErrorQuadric(new Plane(normal, anchor)) : default;
         }
-
-        bool IsOpenBoundary(int2 edge) => EdgesAreOpenBoundaries ? Edges.Contains(edge) : !Edges.Contains(edge.yx);
 
         public void Execute(int vertexIndex)
         {
@@ -72,8 +69,8 @@ namespace Meshia.MeshSimplification
                     throw new Exception();
                 }
 
-                var boundary0 = IsOpenBoundary(belongingEdges.c0);
-                var boundary1 = IsOpenBoundary(belongingEdges.c1);
+                var boundary0 = OpenBoundaryEdges.Contains(belongingEdges.c0);
+                var boundary1 = OpenBoundaryEdges.Contains(belongingEdges.c1);
                 if ((boundary0 || boundary1) && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
                     VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
                     PreserveBorderEdgesBoneIndices))

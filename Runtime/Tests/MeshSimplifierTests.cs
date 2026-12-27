@@ -104,10 +104,9 @@ namespace Meshia.MeshSimplification.Tests
             using var triangles = new NativeArray<int3>(new[] { new int3(0, 1, 2) }, Allocator.Temp);
             using var containingTriangles = new NativeParallelMultiHashMap<int, int>(1, Allocator.Temp);
             containingTriangles.Add(0, 0);
-            using var edges = new NativeHashSet<int2>(4, Allocator.Temp);
-            edges.Add(new int2(0, 1));
-            edges.Add(new int2(2, 0));
-            if (!secondEdgeOpen) edges.Add(new int2(0, 2));
+            using var openBoundaryEdges = new NativeHashSet<int2>(2, Allocator.Temp);
+            openBoundaryEdges.Add(new int2(0, 1));
+            if (secondEdgeOpen) openBoundaryEdges.Add(new int2(2, 0));
             using var faceQuadrics = new NativeArray<ErrorQuadric>(new[]
             {
                 new ErrorQuadric(new Unity.Mathematics.Geometry.Plane(math.forward(), float3.zero)),
@@ -128,7 +127,7 @@ namespace Meshia.MeshSimplification.Tests
                 VertexPositionBuffer = vertices,
                 Triangles = triangles,
                 VertexContainingTriangles = containingTriangles,
-                Edges = edges,
+                OpenBoundaryEdges = openBoundaryEdges,
                 VertexBlendIndicesBuffer = indices,
                 VertexBlendWeightBuffer = weights,
                 PreserveBorderEdgesBoneIndices = mask,
