@@ -462,11 +462,7 @@ namespace Meshia.MeshSimplification
                     (vertexA, vertexB) = (vertexB, vertexA);
                 }
 
-                if (merge.IsSynchronizedSeamCollapse)
-                {
-                    VertexPositionBuffer[vertexA] = merge.Position;
-                }
-                else if (!(shouldPreserveVertexA | shouldPreserveVertexB))
+                if (!(shouldPreserveVertexA | shouldPreserveVertexB))
                 {
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }
