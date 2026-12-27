@@ -65,8 +65,8 @@ namespace Meshia.MeshSimplification
         public Mesh.MeshData Mesh;
 
         public MeshSimplificationTarget SimplificationTarget;
-        // Scratch owned by Execute; -1 = ordinary, -2 = ambiguous/locked.
-        private UnsafeList<int> SeamVertexPartners;
+        [ReadOnly]
+        public NativeList<int> SeamVertexPartners;
         private int VertexCount;
         private int TriangleCount;
         MergeFactory MergeFactory => new()
@@ -87,21 +87,6 @@ namespace Meshia.MeshSimplification
         };
 
         public void Execute()
-        {
-            if (Options.SynchronizeSeamCollapses)
-                InitializeSeamVertexPartners();
-            try
-            {
-                Simplify();
-            }
-            finally
-            {
-                if (SeamVertexPartners.IsCreated)
-                    SeamVertexPartners.Dispose();
-            }
-        }
-
-        void Simplify()
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
             TriangleCount = DiscardedTriangle.Length - DiscardedTriangle.CountBits(0, DiscardedTriangle.Length);
@@ -216,36 +201,7 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        void InitializeSeamVertexPartners()
-        {
-            int count = VertexPositionBuffer.Length;
-            SeamVertexPartners = new UnsafeList<int>(count, Allocator.Temp);
-            SeamVertexPartners.Resize(count);
-            using var first = new NativeHashMap<float3, int>(count, Allocator.Temp);
-            for (int i = 0; i < count; ++i)
-            {
-                SeamVertexPartners[i] = -1;
-                if (IsDiscardedVertex(i) || !VertexIsBorderEdgeBits.IsSet(i))
-                    continue;
-                var position = VertexPositionBuffer[i];
-                if (!math.all(math.isfinite(position)) || first.TryAdd(position, i))
-                    continue;
-                int j = first[position];
-                int previous = SeamVertexPartners[j];
-                if (previous == -1)
-                {
-                    SeamVertexPartners[j] = i;
-                    SeamVertexPartners[i] = j;
-                }
-                else
-                {
-                    if (previous >= 0) SeamVertexPartners[previous] = -2;
-                    SeamVertexPartners[j] = SeamVertexPartners[i] = -2;
-                }
-            }
-        }
-
-        readonly bool IsSeamVertex(int v) => SeamVertexPartners.IsCreated && SeamVertexPartners[v] != -1;
+        readonly bool IsSeamVertex(int v) => Options.SynchronizeSeamCollapses && SeamVertexPartners[v] != -1;
 
         // A seam vertex must not disappear as a side effect of removing incident faces.
         readonly bool PreservesOtherSeamVertices(int a, int b)
@@ -327,7 +283,7 @@ namespace Meshia.MeshSimplification
 
         bool IsValidMerge(VertexMerge merge)
         {
-            if (!SeamVertexPartners.IsCreated) return IsValidSingleMerge(merge);
+            if (!Options.SynchronizeSeamCollapses) return IsValidSingleMerge(merge);
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
             if (!IsSeamVertex(a) && !IsSeamVertex(b))
                 return IsValidSingleMerge(merge) && PreservesOtherSeamVertices(a, b);
