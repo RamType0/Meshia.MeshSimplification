@@ -72,7 +72,8 @@ namespace Meshia.MeshSimplification
             VertexIsBorderEdgeBits.Clear();
             using var positions = new NativeHashMap<float3, int>(count, Allocator.Temp);
             using var positionIds = new NativeArray<int>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-            using var incidence = new NativeHashMap<int2, EdgeIncidence>(Edges.Count, Allocator.Temp);
+            using var ownedIncidence = new NativeHashMap<int2, EdgeIncidence>(Edges.Count, Allocator.Temp);
+            var incidence = ownedIncidence;
             using var stitched = new NativeHashSet<int2>(0, Allocator.Temp);
             for (int wedge = 0; wedge < count; wedge++)
             {
