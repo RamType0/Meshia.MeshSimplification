@@ -54,7 +54,7 @@ namespace Meshia.MeshSimplification
                 Triangles = Triangles,
             };
             var edge = Edges[index];
-            mergeFactory.TryComputeCandidate(edge, out var merge);
+            mergeFactory.TryComputeMerge(edge, out var merge);
             // Both edges remain in the opponent lookup, but only the canonical one is queued.
             if (merge.IsSynchronizedSeamCollapse && merge.VertexAIndex != edge.x)
                 merge.Cost = float.PositiveInfinity;

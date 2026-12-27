@@ -31,13 +31,13 @@ namespace Meshia.MeshSimplification
         [BurstCompile]
         static class ProfilerMarkers
         {
-            public static readonly ProfilerMarker TryComputeMerge = new(nameof(TryComputeMerge));
+            public static readonly ProfilerMarker TryComputeSingleMerge = new(nameof(TryComputeSingleMerge));
             public static readonly ProfilerMarker ComputeCurvatureError = new(nameof(ComputeCurvatureError));
         }
 
-        public bool TryComputeMerge(int2 vertices, out float3 position, out float cost)
+        public bool TryComputeSingleMerge(int2 vertices, out float3 position, out float cost)
         {
-            using (ProfilerMarkers.TryComputeMerge.Auto())
+            using (ProfilerMarkers.TryComputeSingleMerge.Auto())
             {
                 var q = VertexErrorQuadrics[vertices.x] + VertexErrorQuadrics[vertices.y];
 
@@ -113,11 +113,11 @@ namespace Meshia.MeshSimplification
         internal readonly bool TouchesSeam(int2 edge) => SynchronizeSeamCollapses &&
             (SeamVertexPartners[edge.x] != -1 || SeamVertexPartners[edge.y] != -1);
 
-        internal bool TryComputeCandidate(int2 edge, out VertexMerge merge)
+        internal bool TryComputeMerge(int2 edge, out VertexMerge merge)
         {
             merge = new VertexMerge { VertexAIndex = edge.x, VertexBIndex = edge.y, Cost = float.PositiveInfinity };
             if (!TouchesSeam(edge))
-                return TryComputeMerge(edge, out merge.Position, out merge.Cost);
+                return TryComputeSingleMerge(edge, out merge.Position, out merge.Cost);
 
             int2 partner = new(SeamVertexPartners[edge.x], SeamVertexPartners[edge.y]);
             if (math.any(partner < 0) || edge.x == edge.y || partner.x == edge.y || partner.y == edge.x ||

@@ -330,7 +330,7 @@ namespace Meshia.MeshSimplification
                 foreach (var edge in seamEdges)
                 {
                     if (IsDiscardedVertex(edge.x) || IsDiscardedVertex(edge.y) ||
-                        !MergeFactory.TryComputeCandidate(edge, out var candidate)) continue;
+                        !MergeFactory.TryComputeMerge(edge, out var candidate)) continue;
                     if (queued.Add(new int2(candidate.VertexAIndex, candidate.VertexBIndex)))
                         EnqueueCandidate(candidate);
                 }
@@ -626,7 +626,7 @@ namespace Meshia.MeshSimplification
                 if (seamEdges.IsCreated) seamEdges.Add(edge);
                 return true;
             }
-            if (!factory.TryComputeCandidate(edge, out var merge)) return false;
+            if (!factory.TryComputeMerge(edge, out var merge)) return false;
             EnqueueCandidate(merge);
             return true;
         }
