@@ -186,6 +186,18 @@ namespace Meshia.MeshSimplification.Tests
         [TestCase(false)]
         public void OnlyOppositeSeamEdgesAreExcludedFromOpenBoundaries(bool oppositeWinding)
         {
+            CheckSeamBoundaries(oppositeWinding, 0);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SeamPairingUsesBoneWeightsRatherThanSlotOrder(bool sameWeights)
+        {
+            CheckSeamBoundaries(true, sameWeights ? 1 : 2);
+        }
+
+        static void CheckSeamBoundaries(bool oppositeWinding, int skinning)
+        {
             using var vertices = new NativeArray<float3>(new[]
             {
                 new float3(0, 0, 0), new float3(1, 0, 0), new float3(0, 1, 0),
@@ -211,9 +223,25 @@ namespace Meshia.MeshSimplification.Tests
             using var border = new NativeBitArray(0, Allocator.Temp);
             using var partners = new NativeList<int>(Allocator.Temp);
             using var open = new NativeHashSet<int2>(6, Allocator.Temp);
+            using var boneIndices = new NativeList<uint>(Allocator.Temp);
+            using var boneWeights = new NativeList<float>(Allocator.Temp);
+            if (skinning != 0)
+            {
+                for (int vertex = 0; vertex < 6; ++vertex)
+                {
+                    bool swap = vertex >= 3;
+                    boneIndices.Add(swap ? (skinning == 2 && vertex == 3 ? 2u : 1u) : 0u);
+                    boneIndices.Add(swap ? 0u : 1u);
+                    boneWeights.Add(swap ? .25f : .75f);
+                    boneWeights.Add(swap ? .75f : .25f);
+                }
+            }
+            bool pairedEdge = oppositeWinding && skinning != 2;
             new FindSeamVertexPartnersJob
             {
                 VertexPositionBuffer = vertices,
+                VertexBlendIndicesBuffer = boneIndices,
+                VertexBlendWeightBuffer = boneWeights,
                 VertexIsDiscardedBits = discarded,
                 VertexIsBorderEdgeBits = border,
                 VertexContainingTriangles = containingTriangles,
@@ -223,8 +251,9 @@ namespace Meshia.MeshSimplification.Tests
                 OpenBoundaryEdges = open,
             }.Execute();
 
-            Assert.That(open.Count, Is.EqualTo(oppositeWinding ? 4 : 6));
-            Assert.That(open.Contains(new int2(0, 1)), Is.EqualTo(!oppositeWinding));
+            Assert.That(partners[0], Is.EqualTo(skinning == 2 ? -1 : 3));
+            Assert.That(open.Count, Is.EqualTo(pairedEdge ? 4 : 6));
+            Assert.That(open.Contains(new int2(0, 1)), Is.EqualTo(!pairedEdge));
             Assert.That(open.Contains(new int2(1, 2)), Is.True);
             Assert.That(border.CountBits(0, 6), Is.EqualTo(6), "All vertices also touch an unmatched edge.");
         }

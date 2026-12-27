@@ -233,22 +233,6 @@ namespace Meshia.MeshSimplification
             return true;
         }
 
-        readonly bool EqualDeformation(int a, int b)
-        {
-            int stride = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
-            for (int i = 0; i < stride; ++i)
-            {
-                int x = a * stride + i, y = b * stride + i;
-                if (VertexBlendWeightBuffer[x] != VertexBlendWeightBuffer[y] ||
-                    (VertexBlendWeightBuffer[x] != 0 && VertexBlendIndicesBuffer[x] != VertexBlendIndicesBuffer[y]))
-                    return false;
-            }
-            foreach (var shape in BlendShapes)
-                foreach (var frame in shape.Frames)
-                    if (math.any(frame.DeltaVertices[a] != frame.DeltaVertices[b])) return false;
-            return true;
-        }
-
         // Verify current boundary orientation and the one-common-neighbor link condition.
         readonly int BoundaryDirection(int a, int b, int c, int d)
         {
@@ -301,8 +285,7 @@ namespace Meshia.MeshSimplification
                 factory.IsVertexPreserved(c) || factory.IsVertexPreserved(d))
                 return false;
             int direction = BoundaryDirection(a, b, c, d);
-            if (direction == 0 || BoundaryDirection(c, d, a, b) != -direction ||
-                !EqualDeformation(a, c) || !EqualDeformation(b, d))
+            if (direction == 0 || BoundaryDirection(c, d, a, b) != -direction)
                 return false;
 
             return IsValidSingleMerge(merge) && IsValidSingleMerge(GetPartnerMerge(merge));
@@ -322,10 +305,11 @@ namespace Meshia.MeshSimplification
             if (merge.IsSynchronizedSeamCollapse)
             {
                 var other = GetPartnerMerge(merge);
-                // Refresh candidates only after both sides have their new geometry and versions.
+                // Refresh candidates only after both sides have their new geometry, skinning and versions.
                 using var seamEdges = new NativeList<int2>(Allocator.Temp);
                 ApplySingleMerge(merge, seamEdges);
                 ApplySingleMerge(other, seamEdges);
+                AverageSeamBoneWeights(merge.VertexAIndex, other.VertexAIndex);
                 using var queued = new NativeHashSet<int2>(seamEdges.Length, Allocator.Temp);
                 foreach (var edge in seamEdges)
                 {
@@ -825,7 +809,17 @@ namespace Meshia.MeshSimplification
         }
 
         [SkipLocalsInit]
+        internal void AverageSeamBoneWeights(int vertexA, int vertexB)
+        {
+            MergeBlendWeightAndIndices(vertexA, vertexB, 0.5f, synchronize: true);
+        }
+
         internal void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor)
+        {
+            MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor, synchronize: false);
+        }
+
+        void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor, bool synchronize)
         {
             if (VertexBlendWeightBuffer.Length != 0 && VertexBlendIndicesBuffer.Length != 0)
             {
@@ -899,14 +893,16 @@ namespace Meshia.MeshSimplification
                     {
                         var blendWeight = blendWeightsAB[i];
 
-                        if (blendWeight > maxBlendWeight)
+                        if (blendWeight > maxBlendWeight ||
+                            (synchronize && blendWeight == maxBlendWeight && blendIndicesAB[i] < blendIndicesAB[maxBlendWeightIndex]))
                         {
                             maxBlendWeight = blendWeight;
                             maxBlendWeightIndex = i;
                         }
                     }
                     mergedBlendWeights[mergedBlendWeightIndex] = maxBlendWeight;
-                    mergedBlendIndices[mergedBlendWeightIndex] = blendIndicesAB[maxBlendWeightIndex];
+                    mergedBlendIndices[mergedBlendWeightIndex] = synchronize && maxBlendWeight == 0f
+                        ? 0u : blendIndicesAB[maxBlendWeightIndex];
 
                     blendWeightsAB[maxBlendWeightIndex] = float.NegativeInfinity;
                 }
@@ -923,6 +919,12 @@ namespace Meshia.MeshSimplification
                     {
                         weight /= mergedBlendWeightSum;
                     }
+                }
+
+                if (synchronize)
+                {
+                    mergedBlendWeights.CopyTo(vertexBlendWeights.Slice(vertexB * dimension, dimension));
+                    mergedBlendIndices.CopyTo(vertexBlendIndices.Slice(vertexB * dimension, dimension));
                 }
             }
         }

@@ -10,6 +10,8 @@ namespace Meshia.MeshSimplification
     {
         [ReadOnly] public NativeArray<float3> VertexPositionBuffer;
         [ReadOnly] public NativeBitArray VertexIsDiscardedBits;
+        [ReadOnly] public NativeList<uint> VertexBlendIndicesBuffer;
+        [ReadOnly] public NativeList<float> VertexBlendWeightBuffer;
         [ReadOnly] public NativeHashSet<int2> Edges;
         [ReadOnly] public NativeArray<int3> Triangles;
         [ReadOnly] public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
@@ -27,13 +29,14 @@ namespace Meshia.MeshSimplification
 
             using var boundaryEdges = new NativeList<int2>(Allocator.Temp);
             using var seenVertices = new NativeBitArray(count, Allocator.Temp);
-            using var firstByPosition = new NativeHashMap<float3, int>(0, Allocator.Temp);
+            using var groupsByPosition = new NativeParallelMultiHashMap<float3, int>(0, Allocator.Temp);
+            int stride = count == 0 || !VertexBlendWeightBuffer.IsCreated ? 0 : VertexBlendWeightBuffer.Length / count;
             foreach (var edge in Edges)
             {
                 if (Edges.Contains(edge.yx)) continue;
                 boundaryEdges.Add(edge);
-                RegisterEndpoint(edge.x, seenVertices, firstByPosition);
-                RegisterEndpoint(edge.y, seenVertices, firstByPosition);
+                RegisterEndpoint(edge.x, seenVertices, groupsByPosition, stride);
+                RegisterEndpoint(edge.y, seenVertices, groupsByPosition, stride);
             }
 
             // Classify only after all endpoint matches are known. A seam endpoint
@@ -49,27 +52,60 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        void RegisterEndpoint(int vertex, NativeBitArray seenVertices, NativeHashMap<float3, int> firstByPosition)
+        void RegisterEndpoint(int vertex, NativeBitArray seenVertices, NativeParallelMultiHashMap<float3, int> groupsByPosition, int stride)
         {
             if (seenVertices.IsSet(vertex) || VertexIsDiscardedBits.IsSet(vertex)) return;
             seenVertices.Set(vertex, true);
             var position = VertexPositionBuffer[vertex];
-            if (!math.all(math.isfinite(position)) || firstByPosition.TryAdd(position, vertex)) return;
+            if (!math.all(math.isfinite(position))) return;
 
-            int first = firstByPosition[position];
-            int previous = SeamVertexPartners[first];
-            if (previous == -1)
+            foreach (int first in groupsByPosition.GetValuesForKey(position))
             {
-                // No existing vertex partners at this position.
-                SeamVertexPartners[first] = vertex;
-                SeamVertexPartners[vertex] = first;
+                if (!EqualBoneWeights(first, vertex, stride)) continue;
+                int previous = SeamVertexPartners[first];
+                if (previous == -1)
+                {
+                    SeamVertexPartners[first] = vertex;
+                    SeamVertexPartners[vertex] = first;
+                }
+                else
+                {
+                    // Three or more vertices with the same position and skinning are ambiguous.
+                    if (previous >= 0) SeamVertexPartners[previous] = -2;
+                    SeamVertexPartners[first] = SeamVertexPartners[vertex] = -2;
+                }
+                return;
             }
-            else
+
+            groupsByPosition.Add(position, vertex);
+        }
+
+        bool EqualBoneWeights(int a, int b, int stride)
+        {
+            int positiveA = 0, positiveB = 0;
+            for (int i = 0; i < stride; ++i)
             {
-                // Existing vertex partners at this position. Mark all vertices at this position as ambiguous.
-                if (previous >= 0) SeamVertexPartners[previous] = -2;
-                SeamVertexPartners[first] = SeamVertexPartners[vertex] = -2;
+                int x = a * stride + i;
+                if (VertexBlendWeightBuffer[b * stride + i] > 0f) ++positiveB;
+                float weight = VertexBlendWeightBuffer[x];
+                if (!(weight > 0f)) continue;
+                ++positiveA;
+
+                // Duplicate positive influences were combined before this job.
+                uint bone = VertexBlendIndicesBuffer[x];
+                bool matched = false;
+                for (int j = b * stride; j < (b + 1) * stride; ++j)
+                {
+                    if (VertexBlendWeightBuffer[j] == weight && VertexBlendIndicesBuffer[j] == bone)
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) return false;
             }
+
+            return positiveA == positiveB;
         }
 
         bool IsPairedSeamEdge(int2 edge)

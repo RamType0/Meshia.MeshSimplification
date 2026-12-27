@@ -533,8 +533,6 @@ namespace Meshia.MeshSimplification
 
             var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
 
-            var classifyBoundaries = ScheduleClassifyBoundaries(meshData, edges, out var openBoundaryEdges,
-                dependency, constructEdges, constructVertexPositionBuffer, constructVertexIsDiscardedBits);
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
@@ -545,6 +543,10 @@ namespace Meshia.MeshSimplification
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
             }.Schedule(JobHandle.CombineDependencies(constructVertexBlendWeightBuffer,
                 constructVertexBlendIndicesBuffer, constructVertexIsDiscardedBits));
+
+            var classifyBoundaries = ScheduleClassifyBoundaries(meshData, edges, out var openBoundaryEdges,
+                dependency, constructEdges, constructVertexPositionBuffer, constructVertexIsDiscardedBits,
+                constructVertexBlendWeightBuffer);
 
             var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, openBoundaryEdges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexBlendWeightBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, constructTriangleNormalsAndErrorQuadrics);
 
@@ -984,7 +986,8 @@ namespace Meshia.MeshSimplification
             JobHandle meshDependency,
             JobHandle edgesDependency,
             JobHandle vertexPositionDependency,
-            JobHandle discardedVerticesDependency)
+            JobHandle discardedVerticesDependency,
+            JobHandle boneWeightsDependency)
         {
             openBoundaryEdges = new(0, Allocator);
             if (!Options.SynchronizeSeamCollapses)
@@ -1003,13 +1006,17 @@ namespace Meshia.MeshSimplification
             {
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexIsDiscardedBits = VertexIsDiscardedBits,
+                VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
+                VertexBlendWeightBuffer = VertexBlendWeightBuffer,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 Edges = edges,
                 Triangles = Triangles.AsDeferredJobArray(),
                 VertexContainingTriangles = VertexContainingTriangles,
                 OpenBoundaryEdges = openBoundaryEdges,
                 SeamVertexPartners = SeamVertexPartners,
-            }.Schedule(JobHandle.CombineDependencies(vertexPositionDependency, discardedVerticesDependency, edgesDependency));
+            }.Schedule(JobHandle.CombineDependencies(
+                JobHandle.CombineDependencies(vertexPositionDependency, discardedVerticesDependency, edgesDependency),
+                boneWeightsDependency));
         }
 
 
