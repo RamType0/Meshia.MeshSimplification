@@ -12,6 +12,7 @@ namespace Meshia.MeshSimplification
         private UnsafeList<int> GeometryVersions;
         private UnsafeList<byte> GeometryLocked;
         private UnsafeParallelMultiHashMap<int, int> GeometryFaces;
+        private UnsafeParallelMultiHashMap<int, int> GeometrySmartLinks;
 
         readonly bool HasSharedGeometry()
         {
@@ -26,12 +27,19 @@ namespace Meshia.MeshSimplification
             using var versions = new UnsafeList<int>(count, Allocator.Temp);
             using var locked = new UnsafeList<byte>(count, Allocator.Temp);
             using var faces = new UnsafeParallelMultiHashMap<int, int>(Triangles.Length * 3, Allocator.Temp);
+            using var links = new UnsafeParallelMultiHashMap<int, int>(SmartLinks.Count * 2, Allocator.Temp);
+            GeometrySmartLinks = links;
             GeometryVersions = versions;
             GeometryLocked = locked;
             GeometryFaces = faces;
             GeometryVersions.Resize(count, NativeArrayOptions.ClearMemory);
             GeometryLocked.Resize(count, NativeArrayOptions.ClearMemory);
             BuildGeometry();
+            foreach (var link in SmartLinks)
+            {
+                int vertexA = GeometryParents[link.x], vertexB = GeometryParents[link.y];
+                AddGeometrySmartLink(vertexA, vertexB);
+            }
             VertexMerges.Clear();
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
             for (int vertex = 0; vertex < count; vertex++)
@@ -43,6 +51,16 @@ namespace Meshia.MeshSimplification
             }
             Simplify();
             GeometryFaces = default;
+            GeometrySmartLinks = default;
+        }
+
+        void AddGeometrySmartLink(int vertexA, int vertexB)
+        {
+            if (vertexA == vertexB) return;
+            foreach (int existing in GeometrySmartLinks.GetValuesForKey(vertexA))
+                if (existing == vertexB) return;
+            GeometrySmartLinks.Add(vertexA, vertexB);
+            GeometrySmartLinks.Add(vertexB, vertexA);
         }
 
         void BuildGeometry()
@@ -86,11 +104,13 @@ namespace Meshia.MeshSimplification
                 for (int i = 0; i < 3; i++)
                     if (g[i] != a) neighbors.Add(g[i]);
             }
+            foreach (int linked in GeometrySmartLinks.GetValuesForKey(a)) neighbors.Add(linked);
         }
 
         void QueueGeometryEdge(int vertexA, int vertexB)
         {
-            if (GeometryLocked[vertexA] != 0 && GeometryLocked[vertexB] != 0) return;
+            if (!GeometryFaces.ContainsKey(vertexA) || !GeometryFaces.ContainsKey(vertexB) ||
+                (GeometryLocked[vertexA] != 0 && GeometryLocked[vertexB] != 0)) return;
             if (GeometryLocked[vertexB] != 0) (vertexA, vertexB) = (vertexB, vertexA);
 
             var quadric = VertexErrorQuadrics[vertexA] + VertexErrorQuadrics[vertexB];
@@ -154,20 +174,26 @@ namespace Meshia.MeshSimplification
                 GeometryVersions[b] != merge.VertexBVersion || GeometryLocked[b] != 0) return false;
             using var fanA = new NativeHashMap<int, int>(16, Allocator.Temp);
             using var fanB = new NativeHashMap<int, int>(16, Allocator.Temp);
-            if (!ReadGeometryFan(a, fanA) || !ReadGeometryFan(b, fanB) ||
-                !fanA.TryGetValue(b, out int incidence)) return false;
-            bool boundaryA = false, boundaryB = false;
-            int common = 0;
+            if (!GeometryFaces.ContainsKey(a) || !GeometryFaces.ContainsKey(b) ||
+                !ReadGeometryFan(a, fanA) || !ReadGeometryFan(b, fanB)) return false;
+            bool isEdge = fanA.TryGetValue(b, out int incidence);
+            int boundaryA = 0, boundaryB = 0, common = 0;
             foreach (var entry in fanA)
             {
-                boundaryA |= entry.Value != 3;
-                if (fanB.ContainsKey(entry.Key)) common++;
+                if (entry.Value != 3) boundaryA++;
+                if (!fanB.TryGetValue(entry.Key, out int opposite)) continue;
+                if (!isEdge && (entry.Value & opposite) != 0) return false;
+                common++;
             }
             foreach (var entry in fanB)
-                boundaryB |= entry.Value != 3;
-            // The two links may intersect only at the opposite vertex/vertices
-            // of incident edge faces. Boundary endpoints cannot pinch an interior edge.
-            if (incidence == 3 ? (common != 2 || (boundaryA && boundaryB)) : common != 1)
+                if (entry.Value != 3) boundaryB++;
+            // A non-edge SmartLink may join boundary fans at compatible ends,
+            // but must not join disjoint fans into a bow-tie vertex.
+            if (!isEdge)
+            {
+                if (boundaryA != 2 || boundaryB != 2 || common < 1 || common > 2) return false;
+            }
+            else if (incidence == 3 ? (common != 2 || (boundaryA != 0 && boundaryB != 0)) : common != 1)
                 return false;
 
             // The full link condition also excludes a shared *edge* of the links
@@ -235,6 +261,18 @@ namespace Meshia.MeshSimplification
             else map.Add(from, to);
         }
 
+        readonly int GetOnlyWedge(int vertex)
+        {
+            int wedge = -1;
+            foreach (int triangle in GeometryFaces.GetValuesForKey(vertex))
+            {
+                int current = WedgeAt(Triangles[triangle], GeometryTriangle(triangle), vertex);
+                if (wedge >= 0 && current != wedge) return -1;
+                wedge = current;
+            }
+            return wedge;
+        }
+
         void ApplyGeometryMerge(VertexMerge merge)
         {
             int vertexA = merge.VertexAIndex, vertexB = merge.VertexBIndex;
@@ -244,6 +282,17 @@ namespace Meshia.MeshSimplification
             using var sourceToTarget = new NativeHashMap<int, int>(2, Allocator.Temp);
             using var targetToSource = new NativeHashMap<int, int>(2, Allocator.Temp);
             FindWedgeMatches(vertexA, vertexB, sourceToTarget, targetToSource);
+            if (sourceToTarget.Count == 0)
+            {
+                // For an allowed non-edge SmartLink with no split attributes,
+                // keep the ordinary vertex merge; otherwise retain the wedges.
+                int source = GetOnlyWedge(vertexB), target = GetOnlyWedge(vertexA);
+                if (source >= 0 && target >= 0)
+                {
+                    sourceToTarget.Add(source, target);
+                    targetToSource.Add(target, source);
+                }
+            }
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
 
             var change = merge.Position != VertexPositionBuffer[vertexA];
@@ -313,6 +362,14 @@ namespace Meshia.MeshSimplification
             VertexErrorQuadrics[vertexB] = default;
             GeometryVersions[vertexA]++;
             GeometryVersions[vertexB]++;
+            using var links = new UnsafeList<int>(16, Allocator.Temp);
+            foreach (int linked in GeometrySmartLinks.GetValuesForKey(vertexB)) links.Add(linked);
+            GeometrySmartLinks.Remove(vertexB);
+            foreach (int linked in links)
+            {
+                GeometrySmartLinks.Remove(linked, vertexB);
+                AddGeometrySmartLink(vertexA, linked);
+            }
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
             GeometryNeighbors(vertexA, neighbors);
             foreach (int neighbor in neighbors) QueueGeometryEdge(vertexA, neighbor);
