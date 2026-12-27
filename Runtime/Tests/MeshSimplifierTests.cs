@@ -13,6 +13,55 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierTests
     {
+        [Test]
+        public void MergePairsExcludeDiscardedVerticesFromInvalidTrianglesAndSmartLinks()
+        {
+            var mesh = new Mesh
+            {
+                vertices = new[] { Vector3.zero, Vector3.right, Vector3.up, Vector3.forward, Vector3.one },
+                triangles = new[] { 0, 1, 2, 0, 3, 3 },
+            };
+            try
+            {
+                using var meshData = Mesh.AcquireReadOnlyMeshData(mesh);
+                using var triangles = new NativeArray<int3>(new[] { new int3(0, 1, 2), new int3(0, 3, 3) }, Allocator.Temp);
+                using var containingTriangles = new NativeParallelMultiHashMap<int, int>(6, Allocator.Temp);
+                using var discardedTriangles = new NativeBitArray(2, Allocator.Temp);
+                using var discardedVertices = new NativeBitArray(5, Allocator.Temp);
+                using var edges = new NativeHashSet<int2>(6, Allocator.Temp);
+                using var smartLinks = new NativeHashSet<int2>(2, Allocator.Temp);
+                using var pairs = new NativeList<int2>(Allocator.Temp);
+                new CollectVertexContainingTrianglesAndMarkInvalidTrianglesJob
+                {
+                    Triangles = triangles,
+                    VertexContainingTriangles = containingTriangles,
+                    TriangleIsDiscardedBits = discardedTriangles,
+                }.Execute();
+                new FindNonReferencedVerticesJob
+                {
+                    Mesh = meshData[0],
+                    VertexContainingTriangles = containingTriangles,
+                    VertexIsDiscardedBits = discardedVertices,
+                }.Execute();
+                new CollectEdgesJob { Triangles = triangles, Edges = edges }.Execute();
+                Assert.That(edges.Contains(new int2(0, 3)), Is.True);
+                Assert.That(discardedVertices.IsSet(3), Is.True);
+                smartLinks.Add(new int2(1, 4));
+                new CollectMergePairsJob
+                {
+                    Edges = edges,
+                    SmartLinks = smartLinks,
+                    VertexIsDiscardedBits = discardedVertices,
+                    MergePairs = pairs,
+                }.Execute();
+                CollectionAssert.AreEquivalent(new[] { new int2(0, 1), new int2(0, 2), new int2(1, 2) }, pairs.AsArray().ToArray());
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
         [TestCase(0f, 1f, true)]
         [TestCase(1f, 0f, false)]
         [TestCase(float.NaN, 1f, false)]

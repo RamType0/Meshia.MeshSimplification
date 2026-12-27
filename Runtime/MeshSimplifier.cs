@@ -529,7 +529,7 @@ namespace Meshia.MeshSimplification
                 : new JobHandle();
 
 
-            var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
+            var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, VertexIsDiscardedBits, JobHandle.CombineDependencies(constructEdges, collectSmartLinks, constructVertexIsDiscardedBits), Allocator);
 
             var constructVertexIsBorderEdgeBits = ScheduleInitializeVertexIsBorderEdgeBits(meshData, edges, dependency, constructEdges);
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
@@ -959,13 +959,14 @@ namespace Meshia.MeshSimplification
             subMeshSmartLinkLists.Dispose(collectSmartLinks);
             return collectSmartLinks;
         }
-        static JobHandle ScheduleConstructMergePairs(out NativeList<int2> mergePairs, NativeHashSet<int2> edges, NativeHashSet<int2> smartLinks, JobHandle dependency, AllocatorManager.AllocatorHandle allocator)
+        static JobHandle ScheduleConstructMergePairs(out NativeList<int2> mergePairs, NativeHashSet<int2> edges, NativeHashSet<int2> smartLinks, NativeBitArray vertexIsDiscardedBits, JobHandle dependency, AllocatorManager.AllocatorHandle allocator)
         {
             mergePairs = new(allocator);
             return new CollectMergePairsJob
             {
                 Edges = edges,
                 SmartLinks = smartLinks,
+                VertexIsDiscardedBits = vertexIsDiscardedBits,
                 MergePairs = mergePairs,
             }.Schedule(dependency);
         }

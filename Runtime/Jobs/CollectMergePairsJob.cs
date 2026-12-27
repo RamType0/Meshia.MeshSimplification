@@ -11,7 +11,12 @@ namespace Meshia.MeshSimplification
         public NativeHashSet<int2> Edges;
         [ReadOnly]
         public NativeHashSet<int2> SmartLinks;
+        [ReadOnly]
+        public NativeBitArray VertexIsDiscardedBits;
         public NativeList<int2> MergePairs;
+
+        readonly bool HasDiscardedEndpoint(int2 pair) =>
+            VertexIsDiscardedBits.IsSet(pair.x) || VertexIsDiscardedBits.IsSet(pair.y);
 
         public void Execute()
         {
@@ -27,7 +32,7 @@ namespace Meshia.MeshSimplification
 
             foreach (var link in SmartLinks)
             {
-                if (!(Edges.Contains(link) || Edges.Contains(link.yx)))
+                if (!HasDiscardedEndpoint(link) && !(Edges.Contains(link) || Edges.Contains(link.yx)))
                 {
                     MergePairs.AddNoResize(link);
                 }
@@ -35,8 +40,7 @@ namespace Meshia.MeshSimplification
 
             foreach (var pair in Edges)
             {
-                var x = pair.x;
-                var y = pair.y;
+                if (HasDiscardedEndpoint(pair)) continue;
                 if (pair.x <= pair.y)
                 {
                     MergePairs.AddNoResize(pair);
