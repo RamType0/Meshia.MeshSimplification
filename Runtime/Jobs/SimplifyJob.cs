@@ -207,7 +207,7 @@ namespace Meshia.MeshSimplification
         readonly bool IsSeamVertex(int v) => Options.SynchronizeSeamCollapses && SeamVertexPartners[v] != -1;
 
         // A seam vertex must not disappear as a side effect of removing incident faces.
-        readonly bool PreservesOtherSeamVertices(int a, int b)
+        readonly bool WillRemoveOtherSeamVertices(int a, int b)
         {
             foreach (int t in VertexContainingTriangles.GetValuesForKey(a))
             {
@@ -227,10 +227,10 @@ namespace Meshia.MeshSimplification
                             break;
                         }
                     }
-                    if (!remains) return false;
+                    if (!remains) return true;
                 }
             }
-            return true;
+            return false;
         }
 
         // Verify current boundary orientation and the one-common-neighbor link condition.
@@ -340,7 +340,7 @@ namespace Meshia.MeshSimplification
             {
                 return false;
             }
-            return !Options.SynchronizeSeamCollapses || PreservesOtherSeamVertices(vertexA, vertexB);
+            return !Options.SynchronizeSeamCollapses || !WillRemoveOtherSeamVertices(vertexA, vertexB);
         }
 
         private readonly bool HasValidVersion(VertexMerge merge)
