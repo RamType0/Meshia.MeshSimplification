@@ -15,6 +15,74 @@ namespace Meshia.MeshSimplification.Tests
     {
         [TestCase(false)]
         [TestCase(true)]
+        public void SharedSeamGeometryCanCollapseAgainWithoutAMatchingWedgeEdge(bool useBarycentric)
+        {
+            var source = new Mesh
+            {
+                vertices = new[]
+                {
+                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(0, 1, 0), new Vector3(2, 1, 0),
+                    new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(0, -1, 0), new Vector3(2, -1, 0),
+                    new Vector3(3, 0, 0),
+                },
+                uv = new[]
+                {
+                    new Vector2(0, 0), new Vector2(2, 0), new Vector2(0, 1), new Vector2(2, 1),
+                    new Vector2(4, 0), new Vector2(6, 0), new Vector2(4, -1), new Vector2(6, -1),
+                    new Vector2(3, 0),
+                },
+                triangles = new[] { 0, 1, 2, 1, 3, 2, 5, 4, 6, 5, 6, 7, 1, 8, 3 },
+                bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity, Matrix4x4.identity, Matrix4x4.identity },
+                boneWeights = System.Array.ConvertAll(new[] { 0, 0, 1, 2, 0, 0, 1, 2, 3 },
+                    bone => new BoneWeight { boneIndex0 = bone, weight0 = 1f }),
+            };
+            var skin = source.boneWeights;
+            skin[2] = new BoneWeight { boneIndex0 = 0, weight0 = 0.5f, boneIndex1 = 1, weight1 = 0.5f };
+            source.boneWeights = skin;
+            var first = new Mesh();
+            var second = new Mesh();
+            try
+            {
+                var options = MeshSimplifierOptions.Default;
+                options.EnableSmartLink = false;
+                options.UseBarycentricCoordinateInterpolation = useBarycentric;
+                options.BoneWeightDifferenceCost = 100f;
+                var target = new MeshSimplificationTarget { Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 3 };
+                MeshSimplifier.Simplify(source, target, options, first);
+                Assert.That(first.triangles.Length, Is.EqualTo(9));
+                var initialPair = FindSharedChartPoint(first);
+                target.Value = 2;
+                MeshSimplifier.Simplify(source, target, options, second);
+                Assert.That(second.triangles.Length, Is.EqualTo(6));
+                var finalPair = FindSharedChartPoint(second);
+                Assert.That(finalPair, Is.Not.EqualTo(initialPair), "The shared geometry must be able to move on the second collapse");
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(first);
+                Object.DestroyImmediate(second);
+            }
+        }
+
+        static Vector3 FindSharedChartPoint(Mesh mesh)
+        {
+            var positions = mesh.vertices;
+            var uv = mesh.uv;
+            var weights = mesh.boneWeights;
+            for (int a = 0; a < positions.Length; a++)
+                for (int b = a + 1; b < positions.Length; b++)
+                {
+                    if (!positions[a].Equals(positions[b]) || Mathf.Abs(uv[a].x - uv[b].x) < 2f) continue;
+                    Assert.That(weights[a], Is.EqualTo(weights[b]), "Both wedges must share skinning");
+                    return positions[a];
+                }
+            Assert.Fail($"Expected a shared position with distinct chart UVs. Positions: {string.Join(", ", positions)}");
+            return default;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void SynchronizedSeamCollapseInterpolatesEachSideUv(bool useBarycentric)
         {
             var source = new Mesh

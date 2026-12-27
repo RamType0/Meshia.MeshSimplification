@@ -75,7 +75,7 @@ namespace Meshia.MeshSimplification
             return curvatureCost + ComputeBoneWeightCost(vertices);
         }
 
-        static float SolveQuadric(ErrorQuadric q, float3 positionX, float3 positionY, out float3 position)
+        internal static float SolveQuadric(ErrorQuadric q, float3 positionX, float3 positionY, out float3 position)
         {
             var determinant = q.Determinant1();
             if (determinant != 0)

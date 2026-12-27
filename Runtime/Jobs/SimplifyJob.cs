@@ -11,7 +11,7 @@ using UnityEngine;
 namespace Meshia.MeshSimplification
 {
     [BurstCompile(DisableSafetyChecks = true, OptimizeFor = OptimizeFor.Performance)]
-    struct SimplifyJob : IJob
+    partial struct SimplifyJob : IJob
     {
         [BurstCompile]
         internal static class ProfilerMarkers
@@ -93,6 +93,14 @@ namespace Meshia.MeshSimplification
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
             TriangleCount = DiscardedTriangle.Length - DiscardedTriangle.CountBits(0, DiscardedTriangle.Length);
+            if (Options.StitchSeamEdges && HasSharedGeometry())
+                ExecuteGeometry();
+            else
+                Simplify();
+        }
+
+        void Simplify()
+        {
             switch (SimplificationTarget.Kind)
             {
                 case MeshSimplificationTargetKind.RelativeVertexCount:
@@ -100,7 +108,7 @@ namespace Meshia.MeshSimplification
                         var targetVertexCount = (int)(Mesh.vertexCount * SimplificationTarget.Value);
                         while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                             }
@@ -112,7 +120,7 @@ namespace Meshia.MeshSimplification
                         var targetVertexCount = (int)SimplificationTarget.Value;
                         while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                             }
@@ -152,7 +160,7 @@ namespace Meshia.MeshSimplification
                         while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
                         {
                             VertexMerges.Dequeue();
-                            if (IsValidMerge(merge))
+                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                                 totalError += merge.Cost;
@@ -168,7 +176,7 @@ namespace Meshia.MeshSimplification
                         while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
                         {
                             VertexMerges.Dequeue();
-                            if (IsValidMerge(merge))
+                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                                 totalError += merge.Cost;
@@ -182,7 +190,7 @@ namespace Meshia.MeshSimplification
                         var targetTriangleCount = (int)(Triangles.Length * SimplificationTarget.Value);
                         while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                             }
@@ -194,7 +202,7 @@ namespace Meshia.MeshSimplification
                         var targetTriangleCount = (int)SimplificationTarget.Value;
                         while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                             }
@@ -315,7 +323,11 @@ namespace Meshia.MeshSimplification
 
         void ApplyMerge(VertexMerge merge)
         {
-            if (merge.IsSynchronizedSeamCollapse)
+            if (GeometryFaces.IsCreated)
+            {
+                ApplyGeometryMerge(merge);
+            }
+            else if (merge.IsSynchronizedSeamCollapse)
             {
                 var other = GetPartnerMerge(merge);
                 // Refresh candidates only after both sides have their new geometry, skinning and versions.
@@ -640,7 +652,7 @@ namespace Meshia.MeshSimplification
         {
             return ref Triangles.ElementAt(triangleIndex);
         }
-        void MergeVertexAttributeData(int vertexA, int vertexB, float3 mergePosition)
+        void MergeVertexAttributeData(int vertexA, int vertexB, float3 mergePosition, bool geometryOwnsDeformation = false)
         {
             using (ProfilerMarkers.MergeVertexAttributeData.Auto())
             {
@@ -664,7 +676,7 @@ namespace Meshia.MeshSimplification
                             var barycentricCoordinate = ComputeBarycentricCoordinate(triangleVertexPositions, mergePosition);
 
 
-                            VertexPositionBuffer[vertexA] = mergePosition;
+                            if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
                             MergeNormalVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
                             MergeNormalVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
 
@@ -679,18 +691,18 @@ namespace Meshia.MeshSimplification
                             MergeVectorVertexAttribute(VertexTexCoord7Buffer, triangle, vertexA, barycentricCoordinate);
 
 
-                            MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                            if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
 
                             MergeBlendShapes(triangle, vertexA, barycentricCoordinate);
                             return;
                         }
                     }
                 }
-                else
+                if (!Options.UseBarycentricCoordinateInterpolation || geometryOwnsDeformation)
                 {
                     float lerpFactor = ComputeLerpFactor(vertexA, vertexB, mergePosition);
 
-                    VertexPositionBuffer[vertexA] = mergePosition;
+                    if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
 
                     MergeNormalVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
                     MergeNormalVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
@@ -705,7 +717,7 @@ namespace Meshia.MeshSimplification
                     MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
                     MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
 
-                    MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                    if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
 
                     MergeBlendShapes(vertexA, vertexB, lerpFactor);
                 }

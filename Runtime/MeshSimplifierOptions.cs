@@ -32,8 +32,8 @@ namespace Meshia.MeshSimplification
         public bool PreserveBorderEdges;
         public bool PreserveSurfaceCurvature;
         /// <summary>
-        /// Keeps matching seam edges together during simplification without welding
-        /// vertices across the seam, preserving separate UV charts.
+        /// Simplifies matching seam edges as shared geometry while keeping chart
+        /// attributes such as UVs in separate output vertices.
         /// </summary>
         public bool StitchSeamEdges;
         /// <summary>

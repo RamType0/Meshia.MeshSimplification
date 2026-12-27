@@ -55,6 +55,7 @@ namespace Meshia.MeshSimplification
 
         NativeHashSet<int2> SmartLinks;
         NativeList<int> SeamVertexPartners;
+        NativeList<int> GeometryParents;
 
         NativeMinPriorityQueue<VertexMerge> VertexMerges;
 
@@ -434,6 +435,7 @@ namespace Meshia.MeshSimplification
 
             SmartLinks = new(0, allocator);
             SeamVertexPartners = new(allocator);
+            GeometryParents = new(allocator);
 
             VertexMerges = new(allocator);
             Options = default;
@@ -669,6 +671,7 @@ namespace Meshia.MeshSimplification
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 SmartLinks = SmartLinks,
                 SeamVertexPartners = SeamVertexPartners,
+                GeometryParents = GeometryParents,
             }.Schedule(dependency);
         }
 
@@ -754,6 +757,7 @@ namespace Meshia.MeshSimplification
                 TriangleIsDiscardedBits.Dispose (inputDeps),
                 SmartLinks.Dispose(inputDeps),
                 SeamVertexPartners.Dispose(inputDeps),
+                GeometryParents.Dispose(inputDeps),
                 VertexMerges.Dispose(inputDeps),
             }.CombineDependencies();
         }
@@ -793,6 +797,7 @@ namespace Meshia.MeshSimplification
             TriangleIsDiscardedBits.Dispose();
             SmartLinks.Dispose();
             SeamVertexPartners.Dispose();
+            GeometryParents.Dispose();
             VertexMerges.Dispose();
         }
 
@@ -1014,6 +1019,7 @@ namespace Meshia.MeshSimplification
                 VertexContainingTriangles = VertexContainingTriangles,
                 OpenBoundaryEdges = openBoundaryEdges,
                 SeamVertexPartners = SeamVertexPartners,
+                GeometryParents = GeometryParents,
             }.Schedule(JobHandle.CombineDependencies(
                 JobHandle.CombineDependencies(vertexPositionDependency, discardedVerticesDependency, edgesDependency),
                 boneWeightsDependency));

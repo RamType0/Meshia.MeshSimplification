@@ -19,6 +19,7 @@ namespace Meshia.MeshSimplification
         public NativeHashSet<int2> OpenBoundaryEdges;
         // One entry per input vertex: -1 = ordinary, -2 = ambiguous/locked.
         public NativeList<int> SeamVertexPartners;
+        public NativeList<int> GeometryParents;
 
         public void Execute()
         {
@@ -41,11 +42,24 @@ namespace Meshia.MeshSimplification
 
             // Classify only after all endpoint matches are known. A seam endpoint
             // that also belongs to an unmatched edge stays marked as a border vertex.
+            if (GeometryParents.IsCreated)
+            {
+                GeometryParents.ResizeUninitialized(count);
+                for (int vertex = 0; vertex < count; vertex++) GeometryParents[vertex] = vertex;
+            }
             VertexIsBorderEdgeBits.Resize(count);
             VertexIsBorderEdgeBits.Clear();
             foreach (var edge in boundaryEdges)
             {
-                if (IsPairedSeamEdge(edge)) continue;
+                if (IsPairedSeamEdge(edge, out var opposite))
+                {
+                    if (GeometryParents.IsCreated)
+                    {
+                        GeometryParents[math.max(edge.x, opposite.y)] = math.min(edge.x, opposite.y);
+                        GeometryParents[math.max(edge.y, opposite.x)] = math.min(edge.y, opposite.x);
+                    }
+                    continue;
+                }
                 OpenBoundaryEdges.Add(edge);
                 VertexIsBorderEdgeBits.Set(edge.x, true);
                 VertexIsBorderEdgeBits.Set(edge.y, true);
@@ -108,12 +122,19 @@ namespace Meshia.MeshSimplification
             return positiveA == positiveB;
         }
 
-        bool IsPairedSeamEdge(int2 edge)
+        bool IsPairedSeamEdge(int2 edge, out int2 opposite)
         {
+            opposite = default;
             int a = edge.x, b = edge.y;
             int c = SeamVertexPartners[a], d = SeamVertexPartners[b];
-            if (c < 0 || d < 0 || c == b || d == a) return false;
-            return Edges.Contains(new(d, c)) && !Edges.Contains(new(c, d)) &&
+            if (GeometryParents.IsCreated)
+            {
+                if (c == -1) c = a;
+                if (d == -1) d = b;
+            }
+            if (c < 0 || d < 0 || c == b || d == a || (a == c && b == d)) return false;
+            opposite = new(d, c);
+            return Edges.Contains(opposite) && !Edges.Contains(new(c, d)) &&
                 HasSingleIncidentFace(a, b) && HasSingleIncidentFace(d, c);
         }
 
