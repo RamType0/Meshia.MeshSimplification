@@ -12,8 +12,6 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         [ReadOnly]
-        public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
-        [ReadOnly]
         public NativeBitArray VertexIsBorderEdgeBits;
         [ReadOnly]
         public NativeArray<int2> Edges;
@@ -22,9 +20,6 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
-        public bool StitchSeamEdges;
-        [ReadOnly] public NativeList<int> SeamVertexPartners;
-        [ReadOnly] public NativeArray<int3> Triangles;
 
         [ReadOnly]
         public NativeBitArray PreserveBorderEdgesBoneIndices;
@@ -37,22 +32,15 @@ namespace Meshia.MeshSimplification
             {
                 VertexPositionBuffer = VertexPositionBuffer,
                 VertexErrorQuadrics = VertexErrorQuadrics,
-                VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 PreserveBorderEdges = PreserveBorderEdges,
                 PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
                 BoneWeightDifferenceCost = BoneWeightDifferenceCost,
-                StitchSeamEdges = StitchSeamEdges,
-                SeamVertexPartners = SeamVertexPartners,
-                Triangles = Triangles,
             };
             var edge = Edges[index];
             mergeFactory.TryComputeMerge(edge, out var merge);
-            // Both edges remain in the opponent lookup, but only the canonical one is queued.
-            if (merge.IsSynchronizedSeamCollapse && merge.VertexAIndex != edge.x)
-                merge.Cost = float.PositiveInfinity;
             UnorderedDirtyVertexMerges[index] = merge;
 
         }

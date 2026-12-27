@@ -6,27 +6,6 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class BoneWeightCostTests
     {
-        [TestCase(false)]
-        [TestCase(true)]
-        public void SeamWeightAverageCombinesByBoneAndWritesBothSides(bool reverse)
-        {
-            using var positions = new NativeArray<float3>(2, Allocator.Temp);
-            using var indices = new NativeArray<uint>(new uint[] { 8, 7, 9, 7 }, Allocator.Temp);
-            using var weights = new NativeArray<float>(new[] { .6f, .4f, .6f, .4f }, Allocator.Temp);
-            new SimplifyJob
-            {
-                VertexPositionBuffer = positions,
-                VertexBlendIndicesBuffer = indices,
-                VertexBlendWeightBuffer = weights,
-            }.AverageSeamBoneWeights(reverse ? 1 : 0, reverse ? 0 : 1);
-
-            Assert.That(indices.ToArray(), Is.EqualTo(new uint[] { 7, 8, 7, 8 }));
-            Assert.That(weights[0], Is.EqualTo(4f / 7f).Within(1e-6f));
-            Assert.That(weights[1], Is.EqualTo(3f / 7f).Within(1e-6f));
-            Assert.That(weights[2], Is.EqualTo(weights[0]));
-            Assert.That(weights[3], Is.EqualTo(weights[1]));
-        }
-
         [Test]
         public void PreprocessingCombinesPositiveDuplicatesOnlyOnReferencedVertices()
         {

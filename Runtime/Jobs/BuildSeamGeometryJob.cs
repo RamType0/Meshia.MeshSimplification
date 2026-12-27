@@ -6,7 +6,7 @@ using Unity.Mathematics;
 namespace Meshia.MeshSimplification
 {
     [BurstCompile]
-    struct FindSeamVertexPartnersJob : IJob
+    struct BuildSeamGeometryJob : IJob
     {
         [ReadOnly] public NativeArray<float3> VertexPositionBuffer;
         [ReadOnly] public NativeBitArray VertexIsDiscardedBits;
@@ -14,48 +14,9 @@ namespace Meshia.MeshSimplification
         [ReadOnly] public NativeList<float> VertexBlendWeightBuffer;
         [ReadOnly] public NativeHashSet<int2> Edges;
         [ReadOnly] public NativeArray<int3> Triangles;
-        [ReadOnly] public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeHashSet<int2> OpenBoundaryEdges;
-        // One entry per input vertex: -1 = ordinary, -2 = ambiguous/locked.
-        public NativeList<int> SeamVertexPartners;
         public NativeList<int> GeometryParents;
-
-        public void Execute()
-        {
-            int count = VertexPositionBuffer.Length;
-            SeamVertexPartners.ResizeUninitialized(count);
-            for (int i = 0; i < count; ++i)
-                SeamVertexPartners[i] = -1;
-
-            if (GeometryParents.IsCreated)
-            {
-                BuildGeometryParents(count);
-                return;
-            }
-
-            using var boundaryEdges = new NativeList<int2>(Allocator.Temp);
-            using var seenVertices = new NativeBitArray(count, Allocator.Temp);
-            using var groupsByPosition = new NativeParallelMultiHashMap<float3, int>(0, Allocator.Temp);
-            int stride = count == 0 || !VertexBlendWeightBuffer.IsCreated ? 0 : VertexBlendWeightBuffer.Length / count;
-            foreach (var edge in Edges)
-            {
-                if (Edges.Contains(edge.yx)) continue;
-                boundaryEdges.Add(edge);
-                RegisterEndpoint(edge.x, seenVertices, groupsByPosition, stride);
-                RegisterEndpoint(edge.y, seenVertices, groupsByPosition, stride);
-            }
-
-            // Classify only after all endpoint matches are known. A seam endpoint
-            // that also belongs to an unmatched edge stays marked as a border vertex.
-            VertexIsBorderEdgeBits.Resize(count);
-            VertexIsBorderEdgeBits.Clear();
-            foreach (var edge in boundaryEdges)
-            {
-                if (IsPairedSeamEdge(edge)) continue;
-                MarkOpenEdge(edge);
-            }
-        }
 
         struct EdgeIncidence
         {
@@ -65,8 +26,9 @@ namespace Meshia.MeshSimplification
 
         static int2 EdgeKey(int vertexA, int vertexB) => new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
 
-        void BuildGeometryParents(int count)
+        public void Execute()
         {
+            int count = VertexPositionBuffer.Length;
             GeometryParents.ResizeUninitialized(count);
             VertexIsBorderEdgeBits.Resize(count);
             VertexIsBorderEdgeBits.Clear();
@@ -144,34 +106,6 @@ namespace Meshia.MeshSimplification
             GeometryParents[math.max(a, b)] = math.min(a, b);
         }
 
-        void RegisterEndpoint(int vertex, NativeBitArray seenVertices, NativeParallelMultiHashMap<float3, int> groupsByPosition, int stride)
-        {
-            if (seenVertices.IsSet(vertex) || VertexIsDiscardedBits.IsSet(vertex)) return;
-            seenVertices.Set(vertex, true);
-            var position = VertexPositionBuffer[vertex];
-            if (!math.all(math.isfinite(position))) return;
-
-            foreach (int first in groupsByPosition.GetValuesForKey(position))
-            {
-                if (!BoneWeightsEqual(first, vertex, stride)) continue;
-                int previous = SeamVertexPartners[first];
-                if (previous == -1)
-                {
-                    SeamVertexPartners[first] = vertex;
-                    SeamVertexPartners[vertex] = first;
-                }
-                else
-                {
-                    // Three or more vertices with the same position and skinning are ambiguous.
-                    if (previous >= 0) SeamVertexPartners[previous] = -2;
-                    SeamVertexPartners[first] = SeamVertexPartners[vertex] = -2;
-                }
-                return;
-            }
-
-            groupsByPosition.Add(position, vertex);
-        }
-
         bool BoneWeightsEqual(int vertexA, int vertexB, int stride)
         {
             int positiveA = 0, positiveB = 0;
@@ -198,27 +132,6 @@ namespace Meshia.MeshSimplification
             }
 
             return positiveA == positiveB;
-        }
-
-        bool IsPairedSeamEdge(int2 edge)
-        {
-            int a = edge.x, b = edge.y;
-            int c = SeamVertexPartners[a], d = SeamVertexPartners[b];
-            if (c < 0 || d < 0 || c == b || d == a) return false;
-            return Edges.Contains(new(d, c)) && !Edges.Contains(new(c, d)) &&
-                HasSingleIncidentFace(a, b) && HasSingleIncidentFace(d, c);
-        }
-
-        bool HasSingleIncidentFace(int vertexA, int vertexB)
-        {
-            bool found = false;
-            foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(vertexA))
-            {
-                if (!math.any(Triangles[triangleIndex] == vertexB)) continue;
-                if (found) return false;
-                found = true;
-            }
-            return found;
         }
     }
 }

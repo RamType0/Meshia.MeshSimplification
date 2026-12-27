@@ -11,11 +11,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<uint> VertexBlendIndicesBuffer;
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
-        public bool StitchSeamEdges;
-        public NativeList<int> SeamVertexPartners;
-        public NativeArray<int3> Triangles;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
-        public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
@@ -100,49 +96,10 @@ namespace Meshia.MeshSimplification
             return errorMidpoint;
         }
 
-        internal readonly bool TouchesSeam(int2 edge) => StitchSeamEdges &&
-            (SeamVertexPartners[edge.x] != -1 || SeamVertexPartners[edge.y] != -1);
-
         internal bool TryComputeMerge(int2 edge, out VertexMerge merge)
         {
             merge = new VertexMerge { VertexAIndex = edge.x, VertexBIndex = edge.y, Cost = float.PositiveInfinity };
-            if (!TouchesSeam(edge))
-                return TryComputeSingleMerge(edge, out merge.Position, out merge.Cost);
-
-            int2 partner = new(SeamVertexPartners[edge.x], SeamVertexPartners[edge.y]);
-            if (math.any(partner < 0) || edge.x == edge.y || partner.x == edge.y || partner.y == edge.x ||
-                !HasIncidentTriangle(edge) || !HasIncidentTriangle(partner))
-                return false;
-
-            // Use one canonical ordering so either edge produces the same candidate.
-            if (math.cmin(partner) < math.cmin(edge)) (edge, partner) = (partner, edge);
-            if (edge.x > edge.y) (edge, partner) = (edge.yx, partner.yx);
-            if (IsVertexPreserved(edge.x) || IsVertexPreserved(edge.y) ||
-                IsVertexPreserved(partner.x) || IsVertexPreserved(partner.y))
-                return false;
-
-            var q = VertexErrorQuadrics[edge.x] + VertexErrorQuadrics[edge.y] +
-                VertexErrorQuadrics[partner.x] + VertexErrorQuadrics[partner.y];
-            var error = SolveQuadric(q, VertexPositionBuffer[edge.x], VertexPositionBuffer[edge.y], out var position);
-            var cost = math.max(0f, error) + ComputeBoneWeightCost(edge) + ComputeBoneWeightCost(partner);
-            if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return false;
-
-            merge = new VertexMerge
-            {
-                VertexAIndex = edge.x,
-                VertexBIndex = edge.y,
-                Position = position,
-                Cost = cost,
-                IsSynchronizedSeamCollapse = true,
-            };
-            return true;
-        }
-
-        readonly bool HasIncidentTriangle(int2 edge)
-        {
-            foreach (int triangle in VertexContainingTriangles.GetValuesForKey(edge.x))
-                if (math.any(Triangles[triangle] == edge.y)) return true;
-            return false;
+            return TryComputeSingleMerge(edge, out merge.Position, out merge.Cost);
         }
 
         internal float ComputeBoneWeightCost(int2 vertices)

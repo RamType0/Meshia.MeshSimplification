@@ -52,7 +52,6 @@ namespace Meshia.MeshSimplification
         NativeBitArray VertexIsBorderEdgeBits;
         NativeBitArray TriangleIsDiscardedBits;
 
-        NativeList<int> SeamVertexPartners;
         NativeList<int> GeometryParents;
 
         NativeMinPriorityQueue<VertexMerge> VertexMerges;
@@ -431,7 +430,6 @@ namespace Meshia.MeshSimplification
             VertexIsBorderEdgeBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
             TriangleIsDiscardedBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
 
-            SeamVertexPartners = new(allocator);
             GeometryParents = new(allocator);
 
             VertexMerges = new(allocator);
@@ -521,7 +519,7 @@ namespace Meshia.MeshSimplification
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(undirectedEdges, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, constructTriangleNormalsAndErrorQuadrics, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, collectUndirectedEdges);
+            var constructVertexMerges = ScheduleInitializeVertexMerges(undirectedEdges, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, classifyBoundaries, collectUndirectedEdges);
 
             undirectedEdges.Dispose(constructVertexMerges);
 
@@ -631,7 +629,6 @@ namespace Meshia.MeshSimplification
                 Options = Options,
                 VertexMerges = VertexMerges,
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
-                SeamVertexPartners = SeamVertexPartners,
                 GeometryParents = GeometryParents,
             }.Schedule(dependency);
         }
@@ -716,7 +713,6 @@ namespace Meshia.MeshSimplification
 
                 VertexIsBorderEdgeBits.Dispose(inputDeps),
                 TriangleIsDiscardedBits.Dispose (inputDeps),
-                SeamVertexPartners.Dispose(inputDeps),
                 GeometryParents.Dispose(inputDeps),
                 VertexMerges.Dispose(inputDeps),
             }.CombineDependencies();
@@ -755,7 +751,6 @@ namespace Meshia.MeshSimplification
 
             VertexIsBorderEdgeBits.Dispose();
             TriangleIsDiscardedBits.Dispose();
-            SeamVertexPartners.Dispose();
             GeometryParents.Dispose();
             VertexMerges.Dispose();
         }
@@ -889,7 +884,7 @@ namespace Meshia.MeshSimplification
             }
 
             // Fixed for this input, including across repeated ScheduleSimplify calls.
-            return new FindSeamVertexPartnersJob
+            return new BuildSeamGeometryJob
             {
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexIsDiscardedBits = VertexIsDiscardedBits,
@@ -898,9 +893,7 @@ namespace Meshia.MeshSimplification
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 Edges = edges,
                 Triangles = Triangles.AsDeferredJobArray(),
-                VertexContainingTriangles = VertexContainingTriangles,
                 OpenBoundaryEdges = openBoundaryEdges,
-                SeamVertexPartners = SeamVertexPartners,
                 GeometryParents = GeometryParents,
             }.Schedule(JobHandle.CombineDependencies(
                 JobHandle.CombineDependencies(vertexPositionDependency, discardedVerticesDependency, edgesDependency),
@@ -1007,8 +1000,6 @@ namespace Meshia.MeshSimplification
             JobHandle vertexBlendWeightBufferDependency,
             JobHandle vertexBlendIndicesBufferDependency,
             JobHandle vertexErrorQuadricsDependency,
-            JobHandle triangleNormalsDependency,
-            JobHandle vertexContainingTrianglesDependency,
             JobHandle vertexIsBorderEdgeBitsDependency,
             JobHandle edgesDependency)
         {
@@ -1023,12 +1014,8 @@ namespace Meshia.MeshSimplification
             {
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
-                VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 Edges = edges.AsDeferredJobArray(),
-                Triangles = Triangles.AsDeferredJobArray(),
-                SeamVertexPartners = SeamVertexPartners,
-                StitchSeamEdges = Options.StitchSeamEdges,
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
                 
                 PreserveBorderEdges = Options.PreserveBorderEdges,
@@ -1043,8 +1030,6 @@ namespace Meshia.MeshSimplification
                 vertexBlendWeightBufferDependency,
                 vertexBlendIndicesBufferDependency,
                 vertexErrorQuadricsDependency,
-                triangleNormalsDependency,
-                vertexContainingTrianglesDependency,
                 vertexIsBorderEdgeBitsDependency,
                 edgesDependency,
                 initializeVertexMergesJob,
@@ -1053,8 +1038,6 @@ namespace Meshia.MeshSimplification
             {
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
                 Edges = edges.AsDeferredJobArray(),
-                SeamVertexPartners = SeamVertexPartners,
-                StitchSeamEdges = Options.StitchSeamEdges,
                 VertexMergeOpponentVertices = VertexMergeOpponentVertices,
             }.Schedule(computeMergesJob);
             var collectVertexMergesJob = new CollectVertexMergesJob
