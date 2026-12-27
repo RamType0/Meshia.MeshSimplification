@@ -11,7 +11,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<VertexMerge> UnorderedDirtyVertexMerges;
         [ReadOnly] public NativeArray<int2> Edges;
         [ReadOnly] public NativeList<int> SeamVertexPartners;
-        public bool SynchronizeSeamCollapses;
+        public bool StitchSeamEdges;
         public NativeParallelMultiHashMap<int, int> VertexMergeOpponentVertices;
         public void Execute()
         {
@@ -20,7 +20,7 @@ namespace Meshia.MeshSimplification
             for (int index = 0; index < UnorderedDirtyVertexMerges.Length; index++)
             {
                 var edge = Edges[index];
-                bool touchesSeam = SynchronizeSeamCollapses &&
+                bool touchesSeam = StitchSeamEdges &&
                     (SeamVertexPartners[edge.x] != -1 || SeamVertexPartners[edge.y] != -1);
                 if (!touchesSeam && float.IsPositiveInfinity(UnorderedDirtyVertexMerges[index].Cost))
                     continue;

@@ -30,8 +30,11 @@ namespace Meshia.MeshSimplification
         [Tooltip("If you want to suppress hole generation during simplification, enable this option.")]
         public bool PreserveBorderEdges;
         public bool PreserveSurfaceCurvature;
-        /// <summary>Experiment: collapse unambiguous exact-position seam pairs together.</summary>
-        public bool SynchronizeSeamCollapses;
+        /// <summary>
+        /// Keeps matching seam edges together during simplification without welding
+        /// vertices across the seam, preserving separate UV charts.
+        /// </summary>
+        public bool StitchSeamEdges;
         /// <summary>
         /// Add this coefficient times the squared bone-weight distance to the merge cost.
         /// Use zero to disable. The coefficient is in merge-cost units.
@@ -76,7 +79,7 @@ namespace Meshia.MeshSimplification
         {
             return PreserveBorderEdges == other.PreserveBorderEdges &&
                    PreserveSurfaceCurvature == other.PreserveSurfaceCurvature &&
-                   SynchronizeSeamCollapses == other.SynchronizeSeamCollapses &&
+                   StitchSeamEdges == other.StitchSeamEdges &&
                    BoneWeightDifferenceCost.Equals(other.BoneWeightDifferenceCost) &&
                    UseBarycentricCoordinateInterpolation == other.UseBarycentricCoordinateInterpolation &&
                    EnableSmartLink == other.EnableSmartLink &&
@@ -89,7 +92,7 @@ namespace Meshia.MeshSimplification
 
         public readonly override int GetHashCode()
         {
-            return HashCode.Combine(PreserveBorderEdges, PreserveSurfaceCurvature, MinNormalDot, BoneWeightDifferenceCost, SynchronizeSeamCollapses);
+            return HashCode.Combine(PreserveBorderEdges, PreserveSurfaceCurvature, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges);
         }
 
         public static bool operator ==(MeshSimplifierOptions left, MeshSimplifierOptions right)

@@ -38,7 +38,7 @@ namespace Meshia.MeshSimplification.Tests
             try
             {
                 var options = MeshSimplifierOptions.Default;
-                options.SynchronizeSeamCollapses = true;
+                options.StitchSeamEdges = true;
                 options.EnableSmartLink = false;
                 options.UseBarycentricCoordinateInterpolation = useBarycentric;
                 options.BoneWeightDifferenceCost = 100f;
@@ -98,7 +98,7 @@ namespace Meshia.MeshSimplification.Tests
             {
                 Edges = edges,
                 SeamVertexPartners = partners,
-                SynchronizeSeamCollapses = true,
+                StitchSeamEdges = true,
                 Triangles = triangles,
                 VertexContainingTriangles = containingTriangles,
                 VertexPositionBuffer = vertices,

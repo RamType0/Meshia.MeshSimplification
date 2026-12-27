@@ -24,7 +24,7 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
-        public bool SynchronizeSeamCollapses;
+        public bool StitchSeamEdges;
         [ReadOnly] public NativeList<int> SeamVertexPartners;
         [ReadOnly] public NativeArray<int3> Triangles;
 
@@ -49,7 +49,7 @@ namespace Meshia.MeshSimplification
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
                 BoneWeightDifferenceCost = BoneWeightDifferenceCost,
-                SynchronizeSeamCollapses = SynchronizeSeamCollapses,
+                StitchSeamEdges = StitchSeamEdges,
                 SeamVertexPartners = SeamVertexPartners,
                 Triangles = Triangles,
             };

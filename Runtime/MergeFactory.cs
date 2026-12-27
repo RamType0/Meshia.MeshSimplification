@@ -12,7 +12,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<uint> VertexBlendIndicesBuffer;
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
-        public bool SynchronizeSeamCollapses;
+        public bool StitchSeamEdges;
         public NativeList<int> SeamVertexPartners;
         public NativeArray<int3> Triangles;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
@@ -110,7 +110,7 @@ namespace Meshia.MeshSimplification
             return errorMidpoint;
         }
 
-        internal readonly bool TouchesSeam(int2 edge) => SynchronizeSeamCollapses &&
+        internal readonly bool TouchesSeam(int2 edge) => StitchSeamEdges &&
             (SeamVertexPartners[edge.x] != -1 || SeamVertexPartners[edge.y] != -1);
 
         internal bool TryComputeMerge(int2 edge, out VertexMerge merge)

@@ -990,7 +990,7 @@ namespace Meshia.MeshSimplification
             JobHandle boneWeightsDependency)
         {
             openBoundaryEdges = new(0, Allocator);
-            if (!Options.SynchronizeSeamCollapses)
+            if (!Options.StitchSeamEdges)
             {
                 return new MarkBorderEdgeVerticesJob
                 {
@@ -1142,7 +1142,7 @@ namespace Meshia.MeshSimplification
                 Edges = edges.AsDeferredJobArray(),
                 Triangles = Triangles.AsDeferredJobArray(),
                 SeamVertexPartners = SeamVertexPartners,
-                SynchronizeSeamCollapses = Options.SynchronizeSeamCollapses,
+                StitchSeamEdges = Options.StitchSeamEdges,
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
                 
                 PreserveBorderEdges = Options.PreserveBorderEdges,
@@ -1169,7 +1169,7 @@ namespace Meshia.MeshSimplification
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
                 Edges = edges.AsDeferredJobArray(),
                 SeamVertexPartners = SeamVertexPartners,
-                SynchronizeSeamCollapses = Options.SynchronizeSeamCollapses,
+                StitchSeamEdges = Options.StitchSeamEdges,
                 VertexMergeOpponentVertices = VertexMergeOpponentVertices,
             }.Schedule(computeMergesJob);
             var collectVertexMergesJob = new CollectVertexMergesJob

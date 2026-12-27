@@ -83,7 +83,7 @@ namespace Meshia.MeshSimplification
             PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
             BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
-            SynchronizeSeamCollapses = Options.SynchronizeSeamCollapses,
+            StitchSeamEdges = Options.StitchSeamEdges,
             SeamVertexPartners = SeamVertexPartners,
             Triangles = Triangles,
 
@@ -204,7 +204,7 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        readonly bool IsSeamVertex(int vertex) => Options.SynchronizeSeamCollapses && SeamVertexPartners[vertex] != -1;
+        readonly bool IsSeamVertex(int vertex) => Options.StitchSeamEdges && SeamVertexPartners[vertex] != -1;
 
         /// <summary>
         /// Checks whether collapsing the edge removes a seam vertex other than either endpoint.
@@ -283,7 +283,7 @@ namespace Meshia.MeshSimplification
 
         readonly bool IsValidMerge(VertexMerge merge)
         {
-            if (!Options.SynchronizeSeamCollapses) return IsValidSingleMerge(merge);
+            if (!Options.StitchSeamEdges) return IsValidSingleMerge(merge);
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
             if (!IsSeamVertex(a) && !IsSeamVertex(b))
                 return IsValidSingleMerge(merge);
@@ -353,7 +353,7 @@ namespace Meshia.MeshSimplification
             {
                 return false;
             }
-            return !Options.SynchronizeSeamCollapses || !WillRemoveOtherSeamVertices(vertexA, vertexB);
+            return !Options.StitchSeamEdges || !WillRemoveOtherSeamVertices(vertexA, vertexB);
         }
 
         private readonly bool HasValidVersion(VertexMerge merge)
