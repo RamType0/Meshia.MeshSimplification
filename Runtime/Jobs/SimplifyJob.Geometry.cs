@@ -192,30 +192,28 @@ namespace Meshia.MeshSimplification
         static int WedgeAt(int3 triangle, int3 geometry, int vertex) =>
             triangle[geometry.x == vertex ? 0 : geometry.y == vertex ? 1 : 2];
 
-        // Only weld a wedge when the removed edge faces give an unambiguous
-        // one-to-one chart correspondence. A junction can keep all its wedges.
-        readonly void FindWedgeMatches(int vertexA, int vertexB, NativeHashMap<int, int> sourceToTarget,
-            NativeHashMap<int, int> targetToSource)
+        // The validated edge has at most two incident faces. Keep only distinct,
+        // one-to-one matches (source, target), using -1 for an absent pair.
+        readonly void FindWedgeMatches(int vertexA, int vertexB, out int2 first, out int2 second)
         {
+            first = second = new int2(-1);
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
             {
                 var geometry = GeometryTriangle(triangle);
                 if (!math.any(geometry == vertexA)) continue;
                 var wedges = Triangles[triangle];
-                int target = WedgeAt(wedges, geometry, vertexA);
-                int source = WedgeAt(wedges, geometry, vertexB);
-                AddWedgeMatch(sourceToTarget, source, target);
-                AddWedgeMatch(targetToSource, target, source);
-            }
-        }
+                var pair = new int2(WedgeAt(wedges, geometry, vertexB), WedgeAt(wedges, geometry, vertexA));
+                if (first.x < 0)
+                {
+                    first = pair;
+                    continue;
+                }
 
-        static void AddWedgeMatch(NativeHashMap<int, int> map, int from, int to)
-        {
-            if (map.TryGetValue(from, out int previous))
-            {
-                if (previous != to) map[from] = -1;
+                var same = first == pair;
+                if (!math.any(same)) second = pair;
+                else if (!math.all(same)) first = new int2(-1);
+                break;
             }
-            else map.Add(from, to);
         }
 
         void ApplyGeometryMerge(VertexMerge merge)
@@ -224,19 +222,18 @@ namespace Meshia.MeshSimplification
             using var faces = new UnsafeList<int>(16, Allocator.Temp);
             using var touched = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            using var sourceToTarget = new NativeHashMap<int, int>(2, Allocator.Temp);
-            using var targetToSource = new NativeHashMap<int, int>(2, Allocator.Temp);
-            FindWedgeMatches(vertexA, vertexB, sourceToTarget, targetToSource);
+            FindWedgeMatches(vertexA, vertexB, out var firstMatch, out var secondMatch);
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
 
             var change = merge.Position != VertexPositionBuffer[vertexA];
             float lengthSquared = math.lengthsq(VertexPositionBuffer[vertexB] - VertexPositionBuffer[vertexA]);
             float lerpFactor = lengthSquared > 0f ? ComputeLerpFactor(vertexA, vertexB, merge.Position) : 0f;
-            foreach (var pair in sourceToTarget)
+            if (GeometryLocked[vertexA] == 0 && (math.any(change) || lerpFactor != 0f))
             {
-                if (pair.Value < 0 || targetToSource[pair.Value] != pair.Key) continue;
-                if (GeometryLocked[vertexA] == 0 && (math.any(change) || lerpFactor != 0f))
-                    MergeVertexAttributeData(pair.Value, pair.Key, merge.Position, geometryOwnsDeformation: true);
+                if (firstMatch.x >= 0)
+                    MergeVertexAttributeData(firstMatch.y, firstMatch.x, merge.Position, geometryOwnsDeformation: true);
+                if (secondMatch.x >= 0)
+                    MergeVertexAttributeData(secondMatch.y, secondMatch.x, merge.Position, geometryOwnsDeformation: true);
             }
             if (GeometryLocked[vertexA] == 0 && lerpFactor > 0f)
                 MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
@@ -258,7 +255,8 @@ namespace Meshia.MeshSimplification
                 }
                 int corner = geometry.x == vertexB ? 0 : geometry.y == vertexB ? 1 : 2;
                 int source = wedges[corner];
-                if (sourceToTarget.TryGetValue(source, out int target) && target >= 0 && targetToSource[target] == source)
+                int target = source == firstMatch.x ? firstMatch.y : source == secondMatch.x ? secondMatch.y : -1;
+                if (target >= 0)
                 {
                     VertexContainingTriangles.Remove(source, triangle);
                     touched.Add(source);
