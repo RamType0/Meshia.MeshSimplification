@@ -362,7 +362,7 @@ namespace Meshia.MeshSimplification
         {
             var vertexA = merge.VertexAIndex;
             var vertexB = merge.VertexBIndex;
-            bool versionCheck = HasValidVersion(merge) && !IsDiscardedVertex(vertexA) && !IsDiscardedVertex(vertexB);
+            bool versionCheck = HasValidVersion(merge);
             if (!versionCheck)
             {
                 return false;
