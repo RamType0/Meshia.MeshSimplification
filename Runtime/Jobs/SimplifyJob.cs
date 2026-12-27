@@ -404,7 +404,7 @@ namespace Meshia.MeshSimplification
                 triangleNormalAfterMerge = math.normalize(triangleNormalAfterMerge);
                 var dot = math.dot(originalTriangleNormal, triangleNormalAfterMerge);
 
-                if (merge.IsSynchronizedSeamCollapse ? !(dot >= Options.MinNormalDot) : dot < Options.MinNormalDot)
+                if (!(dot >= Options.MinNormalDot))
                 {
                     return true;
                 }
