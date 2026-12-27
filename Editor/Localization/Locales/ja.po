@@ -2,6 +2,12 @@ msgid ""
 msgstr ""
 "Language: ja\n"
 
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.StitchSeamEdges.label"
+msgstr "シームの辺を縫い合わせる"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.StitchSeamEdges.tooltip"
+msgstr "シームをまたいで頂点を結合せず、簡略化中に対応する辺が離れないようにします。"
+
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveBorderEdges.label"
 msgstr "メッシュの端の辺を保持"
 

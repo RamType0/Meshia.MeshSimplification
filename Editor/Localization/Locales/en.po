@@ -2,6 +2,12 @@ msgid ""
 msgstr ""
 "Language: en\n"
 
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.StitchSeamEdges.label"
+msgstr "Stitch Seam Edges"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.StitchSeamEdges.tooltip"
+msgstr "Keep matching seam edges together during simplification without welding vertices across the seam."
+
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveBorderEdges.label"
 msgstr "Preserve Border Edges"
 

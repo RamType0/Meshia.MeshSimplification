@@ -14,6 +14,7 @@ namespace Meshia.MeshSimplification
         {
             PreserveBorderEdges = false,
             PreserveSurfaceCurvature = false,
+            StitchSeamEdges = true,
             BoneWeightDifferenceCost = 0.0005f,
             UseBarycentricCoordinateInterpolation = false,
             MinNormalDot = 0.2f,
