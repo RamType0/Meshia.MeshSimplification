@@ -64,15 +64,15 @@ namespace Meshia.MeshSimplification
                     vertexError = SolveQuadric(q, positionX, positionY, out position);
                 }
 
-                cost = AddEdgeCosts(vertexError, vertices);
+                cost = vertexError + ComputeEdgeCosts(vertices);
                 return true;
             }
         }
 
-        float AddEdgeCosts(float cost, int2 vertices)
+        float ComputeEdgeCosts(int2 vertices)
         {
-            cost += PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
-            return cost + ComputeBoneWeightCost(vertices);
+            var curvatureCost = PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
+            return curvatureCost + ComputeBoneWeightCost(vertices);
         }
 
         static float SolveQuadric(ErrorQuadric q, float3 positionX, float3 positionY, out float3 position)
@@ -134,7 +134,7 @@ namespace Meshia.MeshSimplification
             var q = VertexErrorQuadrics[edge.x] + VertexErrorQuadrics[edge.y] +
                 VertexErrorQuadrics[partner.x] + VertexErrorQuadrics[partner.y];
             var error = SolveQuadric(q, VertexPositionBuffer[edge.x], VertexPositionBuffer[edge.y], out var position);
-            var cost = AddEdgeCosts(AddEdgeCosts(math.max(0f, error), edge), partner) * 0.5f;
+            var cost = (math.max(0f, error) + ComputeEdgeCosts(edge) + ComputeEdgeCosts(partner)) * 0.5f;
             if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return false;
 
             merge = new VertexMerge
