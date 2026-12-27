@@ -60,11 +60,13 @@ namespace Meshia.MeshSimplification
             int previous = SeamVertexPartners[first];
             if (previous == -1)
             {
+                // No existing vertex partners at this position.
                 SeamVertexPartners[first] = vertex;
                 SeamVertexPartners[vertex] = first;
             }
             else
             {
+                // Existing vertex partners at this position. Mark all vertices at this position as ambiguous.
                 if (previous >= 0) SeamVertexPartners[previous] = -2;
                 SeamVertexPartners[first] = SeamVertexPartners[vertex] = -2;
             }
