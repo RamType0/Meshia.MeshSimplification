@@ -70,13 +70,11 @@ namespace Meshia.MeshSimplification
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
-            TriangleNormals = TriangleNormals,
             VertexContainingTriangles = VertexContainingTriangles,
 
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
-            PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
             BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
             StitchSeamEdges = Options.StitchSeamEdges,

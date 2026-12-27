@@ -13,7 +13,6 @@ namespace Meshia.MeshSimplification
         public static MeshSimplifierOptions Default => new()
         {
             PreserveBorderEdges = false,
-            PreserveSurfaceCurvature = false,
             StitchSeamEdges = true,
             BoneWeightDifferenceCost = 0.0005f,
             UseBarycentricCoordinateInterpolation = false,
@@ -25,7 +24,6 @@ namespace Meshia.MeshSimplification
         /// </summary>
         [Tooltip("If you want to suppress hole generation during simplification, enable this option.")]
         public bool PreserveBorderEdges;
-        public bool PreserveSurfaceCurvature;
         /// <summary>
         /// Simplifies matching seam edges as shared geometry while keeping chart
         /// attributes such as UVs in separate output vertices.
@@ -52,7 +50,6 @@ namespace Meshia.MeshSimplification
         public readonly bool Equals(MeshSimplifierOptions other)
         {
             return PreserveBorderEdges == other.PreserveBorderEdges &&
-                   PreserveSurfaceCurvature == other.PreserveSurfaceCurvature &&
                    StitchSeamEdges == other.StitchSeamEdges &&
                    BoneWeightDifferenceCost.Equals(other.BoneWeightDifferenceCost) &&
                    UseBarycentricCoordinateInterpolation == other.UseBarycentricCoordinateInterpolation &&
@@ -61,7 +58,7 @@ namespace Meshia.MeshSimplification
 
         public readonly override int GetHashCode()
         {
-            return HashCode.Combine(PreserveBorderEdges, PreserveSurfaceCurvature, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges);
+            return HashCode.Combine(PreserveBorderEdges, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges);
         }
 
         public static bool operator ==(MeshSimplifierOptions left, MeshSimplifierOptions right)

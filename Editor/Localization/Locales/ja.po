@@ -16,12 +16,6 @@ msgstr ""
 "他の面に接していない辺(穴や切れ目の縁など)を削除しないようにします。\n"
 "軽量化後のメッシュに穴が目立つ場合、このオプションを有効にしてみてください。"
 
-msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveSurfaceCurvature.label"
-msgstr "なだらかな曲面を保持"
-
-msgid "Meshia.MeshSimplification.MeshSimplifierOptions.PreserveSurfaceCurvature.tooltip"
-msgstr "なだらかな曲面を保持する処理を用いるようにしますが、結果が悪化する場合もあります。"
-
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.BoneWeightDifferenceCost.label"
 msgstr "ボーンウェイト差のコスト"
 

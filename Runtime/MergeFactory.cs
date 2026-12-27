@@ -1,7 +1,6 @@
 ﻿using System;
 using Unity.Burst;
 using Unity.Collections;
-using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
 using Unity.Profiling;
 namespace Meshia.MeshSimplification
@@ -19,9 +18,7 @@ namespace Meshia.MeshSimplification
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
-        public NativeArray<float3> TriangleNormals;
         public bool PreserveBorderEdges;
-        public bool PreserveSurfaceCurvature;
 
         internal readonly bool IsVertexPreserved(int vertexIndex) => VertexIsBorderEdgeBits.IsSet(vertexIndex) &&
             (PreserveBorderEdges || MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
@@ -32,7 +29,6 @@ namespace Meshia.MeshSimplification
         static class ProfilerMarkers
         {
             public static readonly ProfilerMarker TryComputeSingleMerge = new(nameof(TryComputeSingleMerge));
-            public static readonly ProfilerMarker ComputeCurvatureError = new(nameof(ComputeCurvatureError));
         }
 
         public bool TryComputeSingleMerge(int2 vertices, out float3 position, out float cost)
@@ -64,15 +60,9 @@ namespace Meshia.MeshSimplification
                     vertexError = SolveQuadric(q, positionX, positionY, out position);
                 }
 
-                cost = vertexError + ComputeEdgeCosts(vertices);
+                cost = vertexError + ComputeBoneWeightCost(vertices);
                 return true;
             }
-        }
-
-        float ComputeEdgeCosts(int2 vertices)
-        {
-            var curvatureCost = PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
-            return curvatureCost + ComputeBoneWeightCost(vertices);
         }
 
         internal static float SolveQuadric(ErrorQuadric q, float3 positionX, float3 positionY, out float3 position)
@@ -134,7 +124,7 @@ namespace Meshia.MeshSimplification
             var q = VertexErrorQuadrics[edge.x] + VertexErrorQuadrics[edge.y] +
                 VertexErrorQuadrics[partner.x] + VertexErrorQuadrics[partner.y];
             var error = SolveQuadric(q, VertexPositionBuffer[edge.x], VertexPositionBuffer[edge.y], out var position);
-            var cost = math.max(0f, error) + ComputeEdgeCosts(edge) + ComputeEdgeCosts(partner);
+            var cost = math.max(0f, error) + ComputeBoneWeightCost(edge) + ComputeBoneWeightCost(partner);
             if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return false;
 
             merge = new VertexMerge
@@ -209,57 +199,6 @@ namespace Meshia.MeshSimplification
                 if (weights[i] > 0)
                     sum += weights[i];
             return sum;
-        }
-
-        float ComputeCurvatureError(int2 vertices)
-        {
-
-            using (ProfilerMarkers.ComputeCurvatureError.Auto())
-            {
-                var distance = math.distance(VertexPositionBuffer[vertices.x], VertexPositionBuffer[vertices.y]);
-                using UnsafeHashSet<int> vertexXContainingTriangles = new(8, Allocator.Temp);
-
-                using UnsafeList<int> vertexXOrYContainingTriangles = new(16, Allocator.Temp);
-
-
-                foreach (var vertexXContainingTriangle in VertexContainingTriangles.GetValuesForKey(vertices.x))
-                {
-                    vertexXContainingTriangles.Add(vertexXContainingTriangle);
-                    vertexXOrYContainingTriangles.Add(vertexXContainingTriangle);
-                }
-
-
-                using UnsafeList<int> vertexXAndYContainingTriangles = new(8, Allocator.Temp);
-
-                foreach (var vertexYContainingTriangle in VertexContainingTriangles.GetValuesForKey(vertices.y))
-                {
-                    if (vertexXContainingTriangles.Contains(vertexYContainingTriangle))
-                    {
-                        vertexXAndYContainingTriangles.Add(vertexYContainingTriangle);
-                    }
-                    else
-                    {
-                        vertexXOrYContainingTriangles.Add(vertexYContainingTriangle);
-                    }
-                }
-
-                vertexXContainingTriangles.Dispose();
-
-                var maxDot = 0f;
-
-                foreach (var vertexXOrYContainingTriangle in vertexXOrYContainingTriangles)
-                {
-                    var vertexXOrYContainingTriangleNormal = TriangleNormals[vertexXOrYContainingTriangle];
-
-                    foreach (var vertexXAndYContainingTriangle in vertexXAndYContainingTriangles)
-                    {
-                        var vertexXAndYContainingTriangleNormal = TriangleNormals[vertexXAndYContainingTriangle];
-                        var dot = math.dot(vertexXOrYContainingTriangleNormal, vertexXAndYContainingTriangleNormal);
-                        maxDot = math.max(dot, maxDot);
-                    }
-                }
-                return distance * maxDot;
-            }
         }
     }
 }

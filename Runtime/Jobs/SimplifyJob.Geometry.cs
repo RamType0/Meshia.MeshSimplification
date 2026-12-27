@@ -100,7 +100,6 @@ namespace Meshia.MeshSimplification
                 ? quadric.ComputeError(position)
                 : MergeFactory.SolveQuadric(quadric, position, VertexPositionBuffer[vertexB], out position);
             float cost = math.max(0f, error) + MergeFactory.ComputeBoneWeightCost(new int2(vertexA, vertexB));
-            if (Options.PreserveSurfaceCurvature) cost += GeometryCurvatureCost(vertexA, vertexB);
             if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return;
             VertexMerges.Enqueue(new VertexMerge
             {
@@ -108,21 +107,6 @@ namespace Meshia.MeshSimplification
                 VertexAVersion = GeometryVersions[vertexA], VertexBVersion = GeometryVersions[vertexB],
                 Position = position, Cost = cost,
             });
-        }
-
-        readonly float GeometryCurvatureCost(int vertexA, int vertexB)
-        {
-            float maxDot = 0f;
-            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexA))
-            {
-                if (!math.any(GeometryTriangle(triangle) == vertexB)) continue;
-                var normal = TriangleNormals[triangle];
-                foreach (int adjacent in GeometryFaces.GetValuesForKey(vertexA))
-                    maxDot = math.max(maxDot, math.dot(normal, TriangleNormals[adjacent]));
-                foreach (int adjacent in GeometryFaces.GetValuesForKey(vertexB))
-                    maxDot = math.max(maxDot, math.dot(normal, TriangleNormals[adjacent]));
-            }
-            return math.distance(VertexPositionBuffer[vertexA], VertexPositionBuffer[vertexB]) * maxDot;
         }
 
         // Build the directed incidence of the local fan around a geometry vertex.

@@ -12,8 +12,6 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         [ReadOnly]
-        public NativeArray<float3> TriangleNormals;
-        [ReadOnly]
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         [ReadOnly]
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -33,7 +31,6 @@ namespace Meshia.MeshSimplification
         [WriteOnly]
         public NativeArray<VertexMerge> UnorderedDirtyVertexMerges;
         public bool PreserveBorderEdges;
-        public bool PreserveSurfaceCurvature;
         public void Execute(int index)
         {
             var mergeFactory = new MergeFactory
@@ -42,9 +39,7 @@ namespace Meshia.MeshSimplification
                 VertexErrorQuadrics = VertexErrorQuadrics,
                 VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
-                TriangleNormals = TriangleNormals,
                 PreserveBorderEdges = PreserveBorderEdges,
-                PreserveSurfaceCurvature = PreserveSurfaceCurvature,
                 PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
