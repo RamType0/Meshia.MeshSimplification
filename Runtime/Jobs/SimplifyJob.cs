@@ -66,7 +66,7 @@ namespace Meshia.MeshSimplification
 
         public MeshSimplificationTarget SimplificationTarget;
         // Scratch owned by Execute; -1 = ordinary, -2 = ambiguous/locked.
-        private UnsafeList<int> SeamPartners;
+        private UnsafeList<int> SeamVertexPartners;
         private int VertexCount;
         private int TriangleCount;
         MergeFactory MergeFactory => new()
@@ -89,15 +89,15 @@ namespace Meshia.MeshSimplification
         public void Execute()
         {
             if (Options.SynchronizeSeamCollapses)
-                InitializeSeamPartners();
+                InitializeSeamVertexPartners();
             try
             {
                 Simplify();
             }
             finally
             {
-                if (SeamPartners.IsCreated)
-                    SeamPartners.Dispose();
+                if (SeamVertexPartners.IsCreated)
+                    SeamVertexPartners.Dispose();
             }
         }
 
@@ -216,36 +216,36 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        void InitializeSeamPartners()
+        void InitializeSeamVertexPartners()
         {
             int count = VertexPositionBuffer.Length;
-            SeamPartners = new UnsafeList<int>(count, Allocator.Temp);
-            SeamPartners.Resize(count);
+            SeamVertexPartners = new UnsafeList<int>(count, Allocator.Temp);
+            SeamVertexPartners.Resize(count);
             using var first = new NativeHashMap<float3, int>(count, Allocator.Temp);
             for (int i = 0; i < count; ++i)
             {
-                SeamPartners[i] = -1;
+                SeamVertexPartners[i] = -1;
                 if (IsDiscardedVertex(i) || !VertexIsBorderEdgeBits.IsSet(i))
                     continue;
                 var position = VertexPositionBuffer[i];
                 if (!math.all(math.isfinite(position)) || first.TryAdd(position, i))
                     continue;
                 int j = first[position];
-                int previous = SeamPartners[j];
+                int previous = SeamVertexPartners[j];
                 if (previous == -1)
                 {
-                    SeamPartners[j] = i;
-                    SeamPartners[i] = j;
+                    SeamVertexPartners[j] = i;
+                    SeamVertexPartners[i] = j;
                 }
                 else
                 {
-                    if (previous >= 0) SeamPartners[previous] = -2;
-                    SeamPartners[j] = SeamPartners[i] = -2;
+                    if (previous >= 0) SeamVertexPartners[previous] = -2;
+                    SeamVertexPartners[j] = SeamVertexPartners[i] = -2;
                 }
             }
         }
 
-        readonly bool IsSeamVertex(int v) => SeamPartners.IsCreated && SeamPartners[v] != -1;
+        readonly bool IsSeamVertex(int v) => SeamVertexPartners.IsCreated && SeamVertexPartners[v] != -1;
 
         // A seam vertex must not disappear as a side effect of removing incident faces.
         readonly bool PreservesOtherSeamVertices(int a, int b)
@@ -327,14 +327,14 @@ namespace Meshia.MeshSimplification
 
         bool IsValidMerge(VertexMerge merge)
         {
-            if (!SeamPartners.IsCreated) return IsValidSingleMerge(merge);
+            if (!SeamVertexPartners.IsCreated) return IsValidSingleMerge(merge);
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
             if (!IsSeamVertex(a) && !IsSeamVertex(b))
                 return IsValidSingleMerge(merge) && PreservesOtherSeamVertices(a, b);
             if (!HasValidVersion(merge) || IsDiscardedVertex(a) || IsDiscardedVertex(b))
                 return false;
 
-            int c = SeamPartners[a], d = SeamPartners[b];
+            int c = SeamVertexPartners[a], d = SeamVertexPartners[b];
             if (c < 0 || d < 0 || c == b || d == a || IsDiscardedVertex(c) || IsDiscardedVertex(d))
                 return false;
             var factory = MergeFactory;
@@ -347,9 +347,9 @@ namespace Meshia.MeshSimplification
                 !PreservesOtherSeamVertices(a, b) || !PreservesOtherSeamVertices(c, d))
                 return false;
 
-            if (merge.IsSeamPair)
-                return merge.SeamAVersion == VertexVersions[c] && merge.SeamBVersion == VertexVersions[d] &&
-                    IsValidSingleMerge(merge) && IsValidSingleMerge(Companion(merge));
+            if (merge.IsSynchronizedSeamCollapse)
+                return merge.PartnerVertexAVersion == VertexVersions[c] && merge.PartnerVertexBVersion == VertexVersions[d] &&
+                    IsValidSingleMerge(merge) && IsValidSingleMerge(GetPartnerMerge(merge));
 
             // Reinsert with the combined geometric QEM cost. Retain the destination's
             // attributes on each chart, so both skinning and morph positions stay matched.
@@ -357,7 +357,7 @@ namespace Meshia.MeshSimplification
             var posA = VertexPositionBuffer[a];
             var posB = VertexPositionBuffer[b];
             float costA = q.ComputeError(posA), costB = q.ComputeError(posB);
-            merge.IsSeamPair = true;
+            merge.IsSynchronizedSeamCollapse = true;
             if (costA > costB)
             {
                 (a,b) = (b,a);
@@ -375,26 +375,26 @@ namespace Meshia.MeshSimplification
             merge.VertexBIndex = b;
             merge.VertexAVersion = VertexVersions[a];
             merge.VertexBVersion = VertexVersions[b];
-            merge.SeamAVersion = VertexVersions[c];
-            merge.SeamBVersion = VertexVersions[d];
+            merge.PartnerVertexAVersion = VertexVersions[c];
+            merge.PartnerVertexBVersion = VertexVersions[d];
             VertexMerges.Enqueue(merge);
             return false;
         }
 
-        readonly VertexMerge Companion(VertexMerge merge)
+        readonly VertexMerge GetPartnerMerge(VertexMerge merge)
         {
-            merge.VertexAIndex = SeamPartners[merge.VertexAIndex];
-            merge.VertexBIndex = SeamPartners[merge.VertexBIndex];
-            merge.VertexAVersion = merge.SeamAVersion;
-            merge.VertexBVersion = merge.SeamBVersion;
+            merge.VertexAIndex = SeamVertexPartners[merge.VertexAIndex];
+            merge.VertexBIndex = SeamVertexPartners[merge.VertexBIndex];
+            merge.VertexAVersion = merge.PartnerVertexAVersion;
+            merge.VertexBVersion = merge.PartnerVertexBVersion;
             return merge;
         }
 
         void ApplyCandidate(VertexMerge merge)
         {
-            if (merge.IsSeamPair)
+            if (merge.IsSynchronizedSeamCollapse)
             {
-                var other = Companion(merge);
+                var other = GetPartnerMerge(merge);
                 ApplyMerge(merge);
                 ApplyMerge(other);
             }
@@ -470,7 +470,7 @@ namespace Meshia.MeshSimplification
                 triangleNormalAfterMerge = math.normalize(triangleNormalAfterMerge);
                 var dot = math.dot(originalTriangleNormal, triangleNormalAfterMerge);
 
-                if (merge.IsSeamPair ? !(dot >= Options.MinNormalDot) : dot < Options.MinNormalDot)
+                if (merge.IsSynchronizedSeamCollapse ? !(dot >= Options.MinNormalDot) : dot < Options.MinNormalDot)
                 {
                     return true;
                 }
@@ -525,7 +525,7 @@ namespace Meshia.MeshSimplification
                     (vertexA, vertexB) = (vertexB, vertexA);
                 }
 
-                if (!merge.IsSeamPair && !(shouldPreserveVertexA | shouldPreserveVertexB))
+                if (!merge.IsSynchronizedSeamCollapse && !(shouldPreserveVertexA | shouldPreserveVertexB))
                 {
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }

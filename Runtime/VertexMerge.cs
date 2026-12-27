@@ -8,8 +8,8 @@ namespace Meshia.MeshSimplification
         public int VertexAVersion, VertexBVersion;
         public float3 Position;
         public float Cost;
-        public bool IsSeamPair;
-        public int SeamAVersion, SeamBVersion;
+        public bool IsSynchronizedSeamCollapse;
+        public int PartnerVertexAVersion, PartnerVertexBVersion;
 
         public int CompareTo(VertexMerge other)
         {
