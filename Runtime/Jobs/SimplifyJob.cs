@@ -206,7 +206,12 @@ namespace Meshia.MeshSimplification
 
         readonly bool IsSeamVertex(int v) => Options.SynchronizeSeamCollapses && SeamVertexPartners[v] != -1;
 
-        // A seam vertex must not disappear as a side effect of removing incident faces.
+        /// <summary>
+        /// Checks whether collapsing the edge removes a seam vertex other than either endpoint.
+        /// </summary>
+        /// <param name="a">The surviving endpoint.</param>
+        /// <param name="b">The endpoint merged into <paramref name="a"/>.</param>
+        /// <returns><see langword="true"/> if another seam vertex loses all its incident faces; otherwise, <see langword="false"/>.</returns>
         readonly bool WillRemoveOtherSeamVertices(int a, int b)
         {
             foreach (int t in VertexContainingTriangles.GetValuesForKey(a))
@@ -233,7 +238,15 @@ namespace Meshia.MeshSimplification
             return false;
         }
 
-        // Verify current boundary orientation and the one-common-neighbor link condition.
+        /// <summary>
+        /// Checks the current boundary orientation and the one-common-neighbor link condition.
+        /// </summary>
+        /// <param name="a">The first endpoint of the boundary edge.</param>
+        /// <param name="b">The second endpoint of the boundary edge.</param>
+        /// <param name="c">The seam partner of <paramref name="a"/>.</param>
+        /// <param name="d">The seam partner of <paramref name="b"/>.</param>
+        /// <returns>1 if the incident triangle traverses the edge from <paramref name="a"/> to <paramref name="b"/>,
+        /// -1 for the reverse direction, or 0 if the edge fails validation.</returns>
         readonly int BoundaryDirection(int a, int b, int c, int d)
         {
             int direction = 0, opposite = -1;
