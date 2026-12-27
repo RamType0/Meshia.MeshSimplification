@@ -91,90 +91,27 @@ namespace Meshia.MeshSimplification
             switch (SimplificationTarget.Kind)
             {
                 case MeshSimplificationTargetKind.RelativeVertexCount:
-                    {
-                        var targetVertexCount = (int)(Mesh.vertexCount * SimplificationTarget.Value);
-                        while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
-                        {
-                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
-                            {
-                                ApplyMerge(merge);
-                            }
-                        }
-                    }
-                    break;
                 case MeshSimplificationTargetKind.AbsoluteVertexCount:
                     {
-                        var targetVertexCount = (int)SimplificationTarget.Value;
+                        var targetVertexCount = SimplificationTarget.Kind == MeshSimplificationTargetKind.RelativeVertexCount
+                            ? (int)(Mesh.vertexCount * SimplificationTarget.Value)
+                            : (int)SimplificationTarget.Value;
                         while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
                         {
                             if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
-                            }
-                        }
-                    }
-                    break;
-                case MeshSimplificationTargetKind.ScaledTotalError:
-                    {
-
-                        var vertexPositions = Mesh.GetVertexPositions();
-
-                        MinMaxAABB bounds = new()
-                        {
-                            Max = float.NegativeInfinity,
-                            Min = float.PositiveInfinity,
-                        };
-
-                        for (int vertexIndex = 0; vertexIndex < vertexPositions.Length; vertexIndex++)
-                        {
-                            if (DiscardedVertex.IsSet(vertexIndex))
-                            {
-                                continue;
-                            }
-                            bounds.Encapsulate(vertexPositions[vertexIndex]);
-                        }
-
-                        if (!bounds.IsValid)
-                        {
-                            return;
-                        }
-
-                        var boundsScale = math.lengthsq(bounds.Extents);
-                        var vertexCountScale = Mesh.vertexCount;
-                        var maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
-                        var totalError = 0f;
-
-                        while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
-                        {
-                            VertexMerges.Dequeue();
-                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
-                            {
-                                ApplyMerge(merge);
-                                totalError += merge.Cost;
-                            }
-                        }
-                    }
-                    break;
-                case MeshSimplificationTargetKind.AbsoluteTotalError:
-                    {
-                        var maxTotalError = SimplificationTarget.Value;
-                        var totalError = 0f;
-
-                        while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
-                        {
-                            VertexMerges.Dequeue();
-                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
-                            {
-                                ApplyMerge(merge);
-                                totalError += merge.Cost;
                             }
                         }
                     }
                     break;
 
                 case MeshSimplificationTargetKind.RelativeTriangleCount:
+                case MeshSimplificationTargetKind.AbsoluteTriangleCount:
                     {
-                        var targetTriangleCount = (int)(Triangles.Length * SimplificationTarget.Value);
+                        var targetTriangleCount = SimplificationTarget.Kind == MeshSimplificationTargetKind.RelativeTriangleCount
+                            ? (int)(Triangles.Length * SimplificationTarget.Value)
+                            : (int)SimplificationTarget.Value;
                         while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
                         {
                             if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
@@ -184,14 +121,49 @@ namespace Meshia.MeshSimplification
                         }
                     }
                     break;
-                case MeshSimplificationTargetKind.AbsoluteTriangleCount:
+
+                case MeshSimplificationTargetKind.ScaledTotalError:
+                case MeshSimplificationTargetKind.AbsoluteTotalError:
                     {
-                        var targetTriangleCount = (int)SimplificationTarget.Value;
-                        while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
+                        var maxTotalError = SimplificationTarget.Value;
+                        if (SimplificationTarget.Kind == MeshSimplificationTargetKind.ScaledTotalError)
                         {
+                            var vertexPositions = Mesh.GetVertexPositions();
+
+                            MinMaxAABB bounds = new()
+                            {
+                                Max = float.NegativeInfinity,
+                                Min = float.PositiveInfinity,
+                            };
+
+                            for (int vertexIndex = 0; vertexIndex < vertexPositions.Length; vertexIndex++)
+                            {
+                                if (DiscardedVertex.IsSet(vertexIndex))
+                                {
+                                    continue;
+                                }
+                                bounds.Encapsulate(vertexPositions[vertexIndex]);
+                            }
+
+                            if (!bounds.IsValid)
+                            {
+                                return;
+                            }
+
+                            var boundsScale = math.lengthsq(bounds.Extents);
+                            var vertexCountScale = Mesh.vertexCount;
+                            maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
+                        }
+
+                        var totalError = 0f;
+
+                        while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
+                        {
+                            VertexMerges.Dequeue();
                             if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
+                                totalError += merge.Cost;
                             }
                         }
                     }
