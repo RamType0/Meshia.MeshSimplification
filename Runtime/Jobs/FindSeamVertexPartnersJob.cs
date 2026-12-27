@@ -71,7 +71,8 @@ namespace Meshia.MeshSimplification
             VertexIsBorderEdgeBits.Resize(count);
             VertexIsBorderEdgeBits.Clear();
             using var positions = new NativeHashMap<float3, int>(count, Allocator.Temp);
-            using var positionIds = new NativeArray<int>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            using var ownedPositionIds = new NativeArray<int>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var positionIds = ownedPositionIds;
             using var ownedIncidence = new NativeHashMap<int2, EdgeIncidence>(Edges.Count, Allocator.Temp);
             var incidence = ownedIncidence;
             using var stitched = new NativeHashSet<int2>(0, Allocator.Temp);
@@ -79,7 +80,7 @@ namespace Meshia.MeshSimplification
             {
                 GeometryParents[wedge] = wedge;
                 var position = VertexPositionBuffer[wedge];
-                positionIds.AsSpan()[wedge] = IsDiscardedVertex(wedge) || !math.all(math.isfinite(position)) || positions.TryAdd(position, wedge)
+                positionIds[wedge] = VertexIsDiscardedBits.IsSet(wedge) || !math.all(math.isfinite(position)) || positions.TryAdd(position, wedge)
                     ? wedge : positions[position];
             }
             foreach (var triangle in Triangles)
@@ -110,11 +111,13 @@ namespace Meshia.MeshSimplification
                 stitched.Add(edge.First);
                 stitched.Add(edge.Second);
             }
+            // Flatten only after all edges have joined their endpoints; a junction
+            // can connect more than two wedges through distinct manifold edges.
+            for (int wedge = 0; wedge < count; wedge++)
+                GeometryParents[wedge] = GeometryRoot(wedge);
             foreach (var edge in Edges)
                 if (!Edges.Contains(edge.yx) && !stitched.Contains(edge)) MarkOpenEdge(edge);
         }
-
-        bool IsDiscardedVertex(int vertex) => VertexIsDiscardedBits.IsSet(vertex);
 
         void MarkOpenEdge(int2 edge)
         {
@@ -123,10 +126,21 @@ namespace Meshia.MeshSimplification
             VertexIsBorderEdgeBits.Set(edge.y, true);
         }
 
+        int GeometryRoot(int wedge)
+        {
+            while (wedge != GeometryParents[wedge])
+            {
+                int parent = GeometryParents[wedge];
+                GeometryParents[wedge] = GeometryParents[parent];
+                wedge = parent;
+            }
+            return wedge;
+        }
+
         void JoinGeometry(int a, int b)
         {
-            while (a != GeometryParents[a]) a = GeometryParents[a];
-            while (b != GeometryParents[b]) b = GeometryParents[b];
+            a = GeometryRoot(a);
+            b = GeometryRoot(b);
             GeometryParents[math.max(a, b)] = math.min(a, b);
         }
 

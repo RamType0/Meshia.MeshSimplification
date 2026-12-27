@@ -71,14 +71,16 @@ namespace Meshia.MeshSimplification.Tests
             var positions = mesh.vertices;
             var uv = mesh.uv;
             var weights = mesh.boneWeights;
+            var shared = new HashSet<Vector3>();
             for (int a = 0; a < positions.Length; a++)
                 for (int b = a + 1; b < positions.Length; b++)
                 {
                     if (!positions[a].Equals(positions[b]) || Mathf.Abs(uv[a].x - uv[b].x) < 2f) continue;
                     Assert.That(weights[a], Is.EqualTo(weights[b]), "Both wedges must share skinning");
-                    return positions[a];
+                    shared.Add(positions[a]);
                 }
-            Assert.Fail($"Expected a shared position with distinct chart UVs. Positions: {string.Join(", ", positions)}");
+            Assert.That(shared.Count, Is.EqualTo(1), "Only one split geometry point must remain; there is no opposing wedge edge");
+            foreach (var position in shared) return position;
             return default;
         }
 
@@ -302,6 +304,7 @@ namespace Meshia.MeshSimplification.Tests
             using var discarded = new NativeBitArray(6, Allocator.Temp);
             using var border = new NativeBitArray(0, Allocator.Temp);
             using var partners = new NativeList<int>(Allocator.Temp);
+            using var parents = new NativeList<int>(Allocator.Temp);
             using var open = new NativeHashSet<int2>(6, Allocator.Temp);
             using var boneIndices = new NativeList<uint>(Allocator.Temp);
             using var boneWeights = new NativeList<float>(Allocator.Temp);
@@ -328,14 +331,58 @@ namespace Meshia.MeshSimplification.Tests
                 Triangles = triangles,
                 Edges = edges,
                 SeamVertexPartners = partners,
+                GeometryParents = parents,
                 OpenBoundaryEdges = open,
             }.Execute();
 
-            Assert.That(partners[0], Is.EqualTo(skinning == 2 ? -1 : 3));
+            Assert.That(parents[3], Is.EqualTo(pairedEdge ? 0 : 3));
+            Assert.That(parents[4], Is.EqualTo(pairedEdge ? 1 : 4));
             Assert.That(open.Count, Is.EqualTo(pairedEdge ? 4 : 6));
             Assert.That(open.Contains(new int2(0, 1)), Is.EqualTo(!pairedEdge));
             Assert.That(open.Contains(new int2(1, 2)), Is.True);
             Assert.That(border.CountBits(0, 6), Is.EqualTo(6), "All vertices also touch an unmatched edge.");
+        }
+
+        [Test]
+        public void ThreeWedgesCanShareOneGeometryVertexAtAChartJunction()
+        {
+            using var vertices = new NativeArray<float3>(new[]
+            {
+                float3.zero, new float3(1, 0, 0), new float3(0, 1, 0),
+                float3.zero, new float3(-1, -1, 0),
+                float3.zero,
+            }, Allocator.Temp);
+            using var triangles = new NativeArray<int3>(new[]
+            {
+                new int3(0, 1, 2), new int3(3, 2, 4), new int3(5, 4, 1),
+            }, Allocator.Temp);
+            using var edges = new NativeHashSet<int2>(9, Allocator.Temp);
+            new CollectEdgesJob { Triangles = triangles, Edges = edges }.Execute();
+            using var discarded = new NativeBitArray(6, Allocator.Temp);
+            using var border = new NativeBitArray(0, Allocator.Temp);
+            using var open = new NativeHashSet<int2>(3, Allocator.Temp);
+            using var partners = new NativeList<int>(Allocator.Temp);
+            using var parents = new NativeList<int>(Allocator.Temp);
+            using var indices = new NativeList<uint>(Allocator.Temp);
+            using var weights = new NativeList<float>(Allocator.Temp);
+            new FindSeamVertexPartnersJob
+            {
+                VertexPositionBuffer = vertices,
+                VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights,
+                VertexIsDiscardedBits = discarded,
+                VertexIsBorderEdgeBits = border,
+                Triangles = triangles,
+                Edges = edges,
+                SeamVertexPartners = partners,
+                GeometryParents = parents,
+                OpenBoundaryEdges = open,
+            }.Execute();
+
+            Assert.That(parents[3], Is.EqualTo(0));
+            Assert.That(parents[5], Is.EqualTo(0));
+            Assert.That(open.Count, Is.EqualTo(3));
+            Assert.That(border.IsSet(0) || border.IsSet(3) || border.IsSet(5), Is.False);
         }
 
         [TestCase(false, false, false, -1, 1f)]
