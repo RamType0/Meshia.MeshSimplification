@@ -13,6 +13,41 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierTests
     {
+        [TestCase(1, 1, 0)]
+        [TestCase(1, 0, 0)]
+        [TestCase(1, 0, 1)]
+        public void RepeatedIndexFacesDoNotHideOpenBoundaryEdges(int x, int y, int z)
+        {
+            var mesh = new Mesh
+            {
+                vertices = new[] { Vector3.zero, Vector3.right, Vector3.up },
+            };
+            try
+            {
+                using var meshData = Mesh.AcquireReadOnlyMeshData(mesh);
+                using var triangles = new NativeArray<int3>(new[] { new int3(0, 1, 2), new int3(x, y, z) }, Allocator.Temp);
+                using var edges = new NativeHashSet<int2>(6, Allocator.Temp);
+                using var open = new NativeHashSet<int2>(6, Allocator.Temp);
+                using var border = new NativeBitArray(0, Allocator.Temp);
+                new CollectEdgesJob { Triangles = triangles, Edges = edges }.Execute();
+                new MarkBorderEdgeVerticesJob
+                {
+                    Mesh = meshData[0],
+                    Edges = edges,
+                    OpenBoundaryEdges = open,
+                    VertexIsBorderEdgeBits = border,
+                }.Execute();
+
+                Assert.That(edges.Count, Is.EqualTo(3));
+                Assert.That(open.Count, Is.EqualTo(3));
+                Assert.That(open.Contains(new int2(0, 1)), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
         [TestCase(0f, 1f, true)]
         [TestCase(1f, 0f, false)]
         [TestCase(float.NaN, 1f, false)]
