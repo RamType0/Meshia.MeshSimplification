@@ -533,28 +533,8 @@ namespace Meshia.MeshSimplification
 
             var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
 
-            var openBoundaryEdges = edges;
-            JobHandle classifyBoundaries;
-            if (options.SynchronizeSeamCollapses)
-            {
-                // Fixed for this input, including across repeated ScheduleSimplify calls.
-                openBoundaryEdges = new(0, Allocator);
-                classifyBoundaries = new FindSeamVertexPartnersJob
-                {
-                    VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
-                    VertexIsDiscardedBits = VertexIsDiscardedBits,
-                    VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
-                    Edges = edges,
-                    Triangles = Triangles.AsDeferredJobArray(),
-                    VertexContainingTriangles = VertexContainingTriangles,
-                    OpenBoundaryEdges = openBoundaryEdges,
-                    SeamVertexPartners = SeamVertexPartners,
-                }.Schedule(JobHandle.CombineDependencies(constructVertexPositionBuffer, constructVertexIsDiscardedBits, constructEdges));
-            }
-            else
-            {
-                classifyBoundaries = ScheduleInitializeVertexIsBorderEdgeBits(meshData, edges, dependency, constructEdges);
-            }
+            var classifyBoundaries = ScheduleClassifyBoundaries(meshData, edges, out var openBoundaryEdges,
+                dependency, constructEdges, constructVertexPositionBuffer, constructVertexIsDiscardedBits);
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
@@ -998,14 +978,39 @@ namespace Meshia.MeshSimplification
             }.Schedule(dependency);
         }
 
-        JobHandle ScheduleInitializeVertexIsBorderEdgeBits(Mesh.MeshData mesh, NativeHashSet<int2> edges, JobHandle meshDependency, JobHandle edgesDependency)
+        JobHandle ScheduleClassifyBoundaries(
+            Mesh.MeshData mesh,
+            NativeHashSet<int2> edges,
+            out NativeHashSet<int2> openBoundaryEdges,
+            JobHandle meshDependency,
+            JobHandle edgesDependency,
+            JobHandle vertexPositionDependency,
+            JobHandle discardedVerticesDependency)
         {
-            return new MarkBorderEdgeVerticesJob
+            if (!Options.SynchronizeSeamCollapses)
             {
-                Mesh = mesh,
-                Edges = edges,
+                openBoundaryEdges = edges;
+                return new MarkBorderEdgeVerticesJob
+                {
+                    Mesh = mesh,
+                    Edges = edges,
+                    VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                }.Schedule(JobHandle.CombineDependencies(meshDependency, edgesDependency));
+            }
+
+            // Fixed for this input, including across repeated ScheduleSimplify calls.
+            openBoundaryEdges = new(0, Allocator);
+            return new FindSeamVertexPartnersJob
+            {
+                VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
+                VertexIsDiscardedBits = VertexIsDiscardedBits,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
-            }.Schedule(JobHandle.CombineDependencies(meshDependency, edgesDependency));
+                Edges = edges,
+                Triangles = Triangles.AsDeferredJobArray(),
+                VertexContainingTriangles = VertexContainingTriangles,
+                OpenBoundaryEdges = openBoundaryEdges,
+                SeamVertexPartners = SeamVertexPartners,
+            }.Schedule(JobHandle.CombineDependencies(vertexPositionDependency, discardedVerticesDependency, edgesDependency));
         }
 
 
