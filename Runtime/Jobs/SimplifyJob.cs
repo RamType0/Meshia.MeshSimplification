@@ -204,29 +204,29 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        readonly bool IsSeamVertex(int v) => Options.SynchronizeSeamCollapses && SeamVertexPartners[v] != -1;
+        readonly bool IsSeamVertex(int vertex) => Options.SynchronizeSeamCollapses && SeamVertexPartners[vertex] != -1;
 
         /// <summary>
         /// Checks whether collapsing the edge removes a seam vertex other than either endpoint.
         /// </summary>
-        /// <param name="a">The surviving endpoint.</param>
-        /// <param name="b">The endpoint merged into <paramref name="a"/>.</param>
+        /// <param name="vertexA">The surviving endpoint.</param>
+        /// <param name="vertexB">The endpoint merged into <paramref name="vertexA"/>.</param>
         /// <returns><see langword="true"/> if another seam vertex loses all its incident faces; otherwise, <see langword="false"/>.</returns>
-        readonly bool WillRemoveOtherSeamVertices(int a, int b)
+        readonly bool WillRemoveOtherSeamVertices(int vertexA, int vertexB)
         {
-            foreach (int t in VertexContainingTriangles.GetValuesForKey(a))
+            foreach (int t in VertexContainingTriangles.GetValuesForKey(vertexA))
             {
                 var tri = Triangles[t];
-                if (!math.any(tri == b)) continue;
+                if (!math.any(tri == vertexB)) continue;
                 for (int i = 0; i < 3; ++i)
                 {
                     int v = tri[i];
-                    if (v == a || v == b || !IsSeamVertex(v)) continue;
+                    if (v == vertexA || v == vertexB || !IsSeamVertex(v)) continue;
                     bool remains = false;
                     foreach (int other in VertexContainingTriangles.GetValuesForKey(v))
                     {
                         var face = Triangles[other];
-                        if (!(math.any(face == a) && math.any(face == b)))
+                        if (!(math.any(face == vertexA) && math.any(face == vertexB)))
                         {
                             remains = true;
                             break;
@@ -241,40 +241,40 @@ namespace Meshia.MeshSimplification
         /// <summary>
         /// Checks the current boundary orientation and the one-common-neighbor link condition.
         /// </summary>
-        /// <param name="a">The first endpoint of the boundary edge.</param>
-        /// <param name="b">The second endpoint of the boundary edge.</param>
-        /// <param name="c">The seam partner of <paramref name="a"/>.</param>
-        /// <param name="d">The seam partner of <paramref name="b"/>.</param>
-        /// <returns>1 if the incident triangle traverses the edge from <paramref name="a"/> to <paramref name="b"/>,
+        /// <param name="vertexA">The first endpoint of the boundary edge.</param>
+        /// <param name="vertexB">The second endpoint of the boundary edge.</param>
+        /// <param name="partnerA">The seam partner of <paramref name="vertexA"/>.</param>
+        /// <param name="partnerB">The seam partner of <paramref name="vertexB"/>.</param>
+        /// <returns>1 if the incident triangle traverses the edge from <paramref name="vertexA"/> to <paramref name="vertexB"/>,
         /// -1 for the reverse direction, or 0 if the edge fails validation.</returns>
-        readonly int BoundaryDirection(int a, int b, int c, int d)
+        readonly int BoundaryDirection(int vertexA, int vertexB, int partnerA, int partnerB)
         {
             int direction = 0, opposite = -1;
-            foreach (int t in VertexContainingTriangles.GetValuesForKey(a))
+            foreach (int t in VertexContainingTriangles.GetValuesForKey(vertexA))
             {
                 var tri = Triangles[t];
-                if (math.any(tri == c) || math.any(tri == d)) return 0;
+                if (math.any(tri == partnerA) || math.any(tri == partnerB)) return 0;
                 for (int i = 0; i < 3; ++i)
                 {
-                    if (tri[i] != a) continue;
-                    if (tri[(i + 1) % 3] == b || tri[(i + 2) % 3] == b)
+                    if (tri[i] != vertexA) continue;
+                    if (tri[(i + 1) % 3] == vertexB || tri[(i + 2) % 3] == vertexB)
                     {
                         if (direction != 0) return 0;
-                        direction = tri[(i + 1) % 3] == b ? 1 : -1;
+                        direction = tri[(i + 1) % 3] == vertexB ? 1 : -1;
                         opposite = tri[(i + (direction == 1 ? 2 : 1)) % 3];
                     }
                 }
             }
             if (direction == 0) return 0;
-            foreach (int t in VertexContainingTriangles.GetValuesForKey(b))
+            foreach (int t in VertexContainingTriangles.GetValuesForKey(vertexB))
             {
                 var tri = Triangles[t];
-                if (math.any(tri == c) || math.any(tri == d)) return 0;
+                if (math.any(tri == partnerA) || math.any(tri == partnerB)) return 0;
                 for (int i = 0; i < 3; ++i)
                 {
                     int v = tri[i];
-                    if (v == a || v == b || v == opposite) continue;
-                    foreach (int other in VertexContainingTriangles.GetValuesForKey(a))
+                    if (v == vertexA || v == vertexB || v == opposite) continue;
+                    foreach (int other in VertexContainingTriangles.GetValuesForKey(vertexA))
                         if (math.any(Triangles[other] == v)) return 0;
                 }
             }

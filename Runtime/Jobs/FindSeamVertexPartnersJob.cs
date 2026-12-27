@@ -80,13 +80,13 @@ namespace Meshia.MeshSimplification
             groupsByPosition.Add(position, vertex);
         }
 
-        bool BoneWeightsEqual(int a, int b, int stride)
+        bool BoneWeightsEqual(int vertexA, int vertexB, int stride)
         {
             int positiveA = 0, positiveB = 0;
             for (int i = 0; i < stride; ++i)
             {
-                int x = a * stride + i;
-                if (VertexBlendWeightBuffer[b * stride + i] > 0f) ++positiveB;
+                int x = vertexA * stride + i;
+                if (VertexBlendWeightBuffer[vertexB * stride + i] > 0f) ++positiveB;
                 float weight = VertexBlendWeightBuffer[x];
                 if (!(weight > 0f)) continue;
                 ++positiveA;
@@ -94,7 +94,7 @@ namespace Meshia.MeshSimplification
                 // Duplicate positive influences were combined before this job.
                 uint bone = VertexBlendIndicesBuffer[x];
                 bool matched = false;
-                for (int j = b * stride; j < (b + 1) * stride; ++j)
+                for (int j = vertexB * stride; j < (vertexB + 1) * stride; ++j)
                 {
                     if (VertexBlendWeightBuffer[j] == weight && VertexBlendIndicesBuffer[j] == bone)
                     {
@@ -117,12 +117,12 @@ namespace Meshia.MeshSimplification
                 HasSingleIncidentFace(a, b) && HasSingleIncidentFace(d, c);
         }
 
-        bool HasSingleIncidentFace(int a, int b)
+        bool HasSingleIncidentFace(int vertexA, int vertexB)
         {
             bool found = false;
-            foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(a))
+            foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(vertexA))
             {
-                if (!math.any(Triangles[triangleIndex] == b)) continue;
+                if (!math.any(Triangles[triangleIndex] == vertexB)) continue;
                 if (found) return false;
                 found = true;
             }
