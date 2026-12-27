@@ -11,9 +11,12 @@ namespace Meshia.MeshSimplification
         public bool IsSynchronizedSeamCollapse;
         public int PartnerVertexAVersion, PartnerVertexBVersion;
 
+        // Prioritize by cost per edge, but charge the full candidate cost to TotalError.
+        private float CostPerEdge => IsSynchronizedSeamCollapse ? Cost * 0.5f : Cost;
+
         public int CompareTo(VertexMerge other)
         {
-            return Cost.CompareTo(other.Cost);
+            return CostPerEdge.CompareTo(other.CostPerEdge);
         }
     }
 }

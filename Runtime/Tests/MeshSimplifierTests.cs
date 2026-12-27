@@ -65,7 +65,7 @@ namespace Meshia.MeshSimplification.Tests
 
         [TestCase(false, 5f)]
         [TestCase(true, 4f)]
-        public void InitialSeamCandidateUsesSharedQuadricAndAverageCost(bool invertible, float expectedCost)
+        public void InitialSeamCandidateUsesSharedQuadricAndTotalCost(bool invertible, float expectedCostPerEdge)
         {
             using var vertices = new NativeArray<float3>(new[]
             {
@@ -116,7 +116,13 @@ namespace Meshia.MeshSimplification.Tests
             var merge = merges[0];
             Assert.That(merge.IsSynchronizedSeamCollapse, Is.True);
             Assert.That(merge.Position, Is.EqualTo(new float3(1, invertible ? 1 : 0, 0)));
-            Assert.That(merge.Cost, Is.EqualTo(expectedCost).Within(1e-6f));
+            Assert.That(merge.Cost, Is.EqualTo(2f * expectedCostPerEdge).Within(1e-6f));
+            var single = new VertexMerge { Cost = expectedCostPerEdge };
+            Assert.That(merge.CompareTo(single), Is.Zero);
+            Assert.That(single.CompareTo(merge), Is.Zero);
+            single.Cost += 1f;
+            Assert.That(merge.CompareTo(single), Is.LessThan(0));
+            Assert.That(single.CompareTo(merge), Is.GreaterThan(0));
             Assert.That(float.IsPositiveInfinity(merges[1].Cost), Is.True);
         }
 

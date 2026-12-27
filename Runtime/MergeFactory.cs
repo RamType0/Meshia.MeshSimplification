@@ -134,7 +134,7 @@ namespace Meshia.MeshSimplification
             var q = VertexErrorQuadrics[edge.x] + VertexErrorQuadrics[edge.y] +
                 VertexErrorQuadrics[partner.x] + VertexErrorQuadrics[partner.y];
             var error = SolveQuadric(q, VertexPositionBuffer[edge.x], VertexPositionBuffer[edge.y], out var position);
-            var cost = (math.max(0f, error) + ComputeEdgeCosts(edge) + ComputeEdgeCosts(partner)) * 0.5f;
+            var cost = math.max(0f, error) + ComputeEdgeCosts(edge) + ComputeEdgeCosts(partner);
             if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return false;
 
             merge = new VertexMerge
