@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Unity.Collections;
-using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Jobs.LowLevel.Unsafe;
 using Unity.Mathematics;
@@ -53,7 +52,6 @@ namespace Meshia.MeshSimplification
         NativeBitArray VertexIsBorderEdgeBits;
         NativeBitArray TriangleIsDiscardedBits;
 
-        NativeHashSet<int2> SmartLinks;
         NativeList<int> SeamVertexPartners;
         NativeList<int> GeometryParents;
 
@@ -433,7 +431,6 @@ namespace Meshia.MeshSimplification
             VertexIsBorderEdgeBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
             TriangleIsDiscardedBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
 
-            SmartLinks = new(0, allocator);
             SeamVertexPartners = new(allocator);
             GeometryParents = new(allocator);
 
@@ -495,45 +492,7 @@ namespace Meshia.MeshSimplification
             var constructEdges = ScheduleConstructEdges(out var edges, Triangles, constructTriangles, Allocator);
 
             var constructVertexIsDiscardedBits = ScheduleInitializeVertexIsDiscardedBits(meshData, dependency, constructVertexContainingTrianglesAndTriangleDiscardedBits);
-            var collectSmartLinks = options.EnableSmartLink
-                ? ScheduleCollectSmartLinks(
-                    meshData,
-                    VertexPositionBuffer,
-                    VertexNormalBuffer,
-                    VertexColorBuffer,
-                    VertexTexCoord0Buffer,
-                    VertexTexCoord1Buffer,
-                    VertexTexCoord2Buffer,
-                    VertexTexCoord3Buffer,
-                    VertexTexCoord4Buffer,
-                    VertexTexCoord5Buffer,
-                    VertexTexCoord6Buffer,
-                    VertexTexCoord7Buffer,
-                    VertexIsDiscardedBits,
-                    options,
-                    SmartLinks,
-                    dependency,
-                    constructVertexPositionBuffer,
-                    stackalloc[]
-                    {
-                        constructVertexNormalBuffer,
-                        constructVertexColorBuffer,
-                        constructVertexTexcoord0Buffer,
-                        constructVertexTexcoord1Buffer,
-                        constructVertexTexcoord2Buffer,
-                        constructVertexTexcoord3Buffer,
-                        constructVertexTexcoord4Buffer,
-                        constructVertexTexcoord5Buffer,
-                        constructVertexTexcoord6Buffer,
-                        constructVertexTexcoord7Buffer,
-                    }.CombineDependencies(),
-                    constructVertexIsDiscardedBits,
-                    Allocator
-                    )
-                : new JobHandle();
-
-
-            var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, SmartLinks, JobHandle.CombineDependencies(constructEdges, collectSmartLinks), Allocator);
+            var constructMergePairs = ScheduleConstructMergePairs(out var mergePairs, edges, constructEdges, Allocator);
 
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
@@ -598,7 +557,6 @@ namespace Meshia.MeshSimplification
                 constructVertexIsDiscardedBits,
                 classifyBoundaries,
 
-                collectSmartLinks,
                 constructVertexMerges,
 
             }.CombineDependencies();
@@ -669,7 +627,6 @@ namespace Meshia.MeshSimplification
                 Options = Options,
                 VertexMerges = VertexMerges,
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
-                SmartLinks = SmartLinks,
                 SeamVertexPartners = SeamVertexPartners,
                 GeometryParents = GeometryParents,
             }.Schedule(dependency);
@@ -755,7 +712,6 @@ namespace Meshia.MeshSimplification
 
                 VertexIsBorderEdgeBits.Dispose(inputDeps),
                 TriangleIsDiscardedBits.Dispose (inputDeps),
-                SmartLinks.Dispose(inputDeps),
                 SeamVertexPartners.Dispose(inputDeps),
                 GeometryParents.Dispose(inputDeps),
                 VertexMerges.Dispose(inputDeps),
@@ -795,7 +751,6 @@ namespace Meshia.MeshSimplification
 
             VertexIsBorderEdgeBits.Dispose();
             TriangleIsDiscardedBits.Dispose();
-            SmartLinks.Dispose();
             SeamVertexPartners.Dispose();
             GeometryParents.Dispose();
             VertexMerges.Dispose();
@@ -907,79 +862,12 @@ namespace Meshia.MeshSimplification
                 VertexIsDiscardedBits = VertexIsDiscardedBits,
             }.Schedule(JobHandle.CombineDependencies(meshDependency, vertexContainingTrianglesDependency));
         }
-        static JobHandle ScheduleCollectSmartLinks(
-            Mesh.MeshData mesh,
-
-            NativeList<float3> vertexPositionBuffer,
-            NativeList<float4> vertexNormalBuffer,
-            NativeList<float4> vertexColorBuffer,
-            NativeList<float4> vertexTexcoord0Buffer,
-            NativeList<float4> vertexTexcoord1Buffer,
-            NativeList<float4> vertexTexcoord2Buffer,
-            NativeList<float4> vertexTexcoord3Buffer,
-            NativeList<float4> vertexTexcoord4Buffer,
-            NativeList<float4> vertexTexcoord5Buffer,
-            NativeList<float4> vertexTexcoord6Buffer,
-            NativeList<float4> vertexTexcoord7Buffer,
-            NativeBitArray vertexIsDiscardedBits,
-            MeshSimplifierOptions options,
-            NativeHashSet<int2> smartLinks,
-            JobHandle meshDependency,
-            JobHandle vertexPositionBufferDependency,
-            JobHandle otherVertexAttributeBufferDependency,
-            JobHandle vertexIsDiscardedBitsDependency,
-            AllocatorManager.AllocatorHandle allocator
-            )
-        {
-
-            NativeList<UnsafeList<int2>> subMeshSmartLinkLists = new(allocator);
-            var initializeSubMeshSmartLinkLists = new InitializeSubMeshListJob<UnsafeList<int2>>
-            {
-                MeshData = mesh,
-                Options = NativeArrayOptions.UninitializedMemory,
-                Buffer = subMeshSmartLinkLists,
-            }.Schedule(meshDependency);
-            var collectNeighborVertexPairs = new CollectNeighborVertexPairsJob
-            {
-                Mesh = mesh,
-                VertexPositionBuffer = vertexPositionBuffer.AsDeferredJobArray(),
-                VertexIsDiscardedBits = vertexIsDiscardedBits,
-                Options = options,
-                SubMeshSmartLinkListAllocator = allocator,
-                SubMeshSmartLinkLists = subMeshSmartLinkLists.AsDeferredJobArray(),
-            }.Schedule(subMeshSmartLinkLists, 1, JobHandle.CombineDependencies(initializeSubMeshSmartLinkLists, vertexPositionBufferDependency, vertexIsDiscardedBitsDependency));
-            var removeHighCostSmartLinks = new RemoveHighCostSmartLinksJob
-            {
-                VertexNormalBuffer = vertexNormalBuffer.AsDeferredJobArray(),
-                VertexColorBuffer = vertexColorBuffer.AsDeferredJobArray(),
-                VertexTexCoord0Buffer = vertexTexcoord0Buffer.AsDeferredJobArray(),
-                VertexTexCoord1Buffer = vertexTexcoord1Buffer.AsDeferredJobArray(),
-                VertexTexCoord2Buffer = vertexTexcoord2Buffer.AsDeferredJobArray(),
-                VertexTexCoord3Buffer = vertexTexcoord3Buffer.AsDeferredJobArray(),
-                VertexTexCoord4Buffer = vertexTexcoord4Buffer.AsDeferredJobArray(),
-                VertexTexCoord5Buffer = vertexTexcoord5Buffer.AsDeferredJobArray(),
-                VertexTexCoord6Buffer = vertexTexcoord6Buffer.AsDeferredJobArray(),
-                VertexTexCoord7Buffer = vertexTexcoord7Buffer.AsDeferredJobArray(),
-
-                Options = options,
-                SubMeshSmartLinkLists = subMeshSmartLinkLists.AsDeferredJobArray(),
-            }.Schedule(subMeshSmartLinkLists, 1, JobHandle.CombineDependencies(collectNeighborVertexPairs, otherVertexAttributeBufferDependency));
-
-            var collectSmartLinks = new CollectSmartLinksJob
-            {
-                SubMeshSmartLinkLists = subMeshSmartLinkLists.AsDeferredJobArray(),
-                SmartLinks = smartLinks,
-            }.Schedule(removeHighCostSmartLinks);
-            subMeshSmartLinkLists.Dispose(collectSmartLinks);
-            return collectSmartLinks;
-        }
-        static JobHandle ScheduleConstructMergePairs(out NativeList<int2> mergePairs, NativeHashSet<int2> edges, NativeHashSet<int2> smartLinks, JobHandle dependency, AllocatorManager.AllocatorHandle allocator)
+        static JobHandle ScheduleConstructMergePairs(out NativeList<int2> mergePairs, NativeHashSet<int2> edges, JobHandle dependency, AllocatorManager.AllocatorHandle allocator)
         {
             mergePairs = new(allocator);
             return new CollectMergePairsJob
             {
                 Edges = edges,
-                SmartLinks = smartLinks,
                 MergePairs = mergePairs,
             }.Schedule(dependency);
         }

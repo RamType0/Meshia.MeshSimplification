@@ -45,7 +45,6 @@ namespace Meshia.MeshSimplification.Tests
             try
             {
                 var options = MeshSimplifierOptions.Default;
-                options.EnableSmartLink = false;
                 options.UseBarycentricCoordinateInterpolation = useBarycentric;
                 options.BoneWeightDifferenceCost = 100f;
                 var target = new MeshSimplificationTarget { Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 4 };
@@ -110,7 +109,6 @@ namespace Meshia.MeshSimplification.Tests
             {
                 var options = MeshSimplifierOptions.Default;
                 options.StitchSeamEdges = true;
-                options.EnableSmartLink = false;
                 options.UseBarycentricCoordinateInterpolation = useBarycentric;
                 options.BoneWeightDifferenceCost = 100f;
                 var target = new MeshSimplificationTarget

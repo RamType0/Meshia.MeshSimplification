@@ -59,7 +59,6 @@ namespace Meshia.MeshSimplification
         public NativeBitArray PreserveBorderEdgesBoneIndices;
 
         public NativeArray<float3> TriangleNormals;
-        public NativeHashSet<int2> SmartLinks;
         [ReadOnly]
 
         public Mesh.MeshData Mesh;
@@ -453,9 +452,6 @@ namespace Meshia.MeshSimplification
 
                 var vertexA = merge.VertexAIndex;
                 var vertexB = merge.VertexBIndex;
-                int2 vertexPair = new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
-
-                var isSmartLink = SmartLinks.Contains(vertexPair);
 
                 var vertexAIsBorderEdge = VertexIsBorderEdgeBits.IsSet(vertexA);
                 var vertexBIsBorderEdge = VertexIsBorderEdgeBits.IsSet(vertexB);
