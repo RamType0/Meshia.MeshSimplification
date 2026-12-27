@@ -83,6 +83,9 @@ namespace Meshia.MeshSimplification
             PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
             BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+            SynchronizeSeamCollapses = Options.SynchronizeSeamCollapses,
+            SeamVertexPartners = SeamVertexPartners,
+            Triangles = Triangles,
 
         };
 
@@ -281,13 +284,13 @@ namespace Meshia.MeshSimplification
             return direction;
         }
 
-        bool IsValidMerge(VertexMerge merge)
+        readonly bool IsValidMerge(VertexMerge merge)
         {
             if (!Options.SynchronizeSeamCollapses) return IsValidSingleMerge(merge);
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
             if (!IsSeamVertex(a) && !IsSeamVertex(b))
                 return IsValidSingleMerge(merge);
-            if (!HasValidVersion(merge) || IsDiscardedVertex(a) || IsDiscardedVertex(b))
+            if (!merge.IsSynchronizedSeamCollapse || !HasValidVersion(merge) || IsDiscardedVertex(a) || IsDiscardedVertex(b))
                 return false;
 
             int c = SeamVertexPartners[a], d = SeamVertexPartners[b];
@@ -302,44 +305,7 @@ namespace Meshia.MeshSimplification
                 !EqualDeformation(a, c) || !EqualDeformation(b, d))
                 return false;
 
-            if (merge.IsSynchronizedSeamCollapse)
-                return IsValidSingleMerge(merge) && IsValidSingleMerge(GetPartnerMerge(merge));
-
-            // The original candidate's position is for a single merge, not the seam pair.
-            if (PreservesOtherSeamVertices(a, b) && PreservesOtherSeamVertices(c, d))
-                EnqueueSynchronizedSeamCollapse(merge, a, b, c, d);
-            return false;
-        }
-
-        void EnqueueSynchronizedSeamCollapse(VertexMerge merge, int a, int b, int c, int d)
-        {
-            // Reinsert with the combined geometric QEM cost. Retain the destination's
-            // attributes on each chart, so both skinning and morph positions stay matched.
-            var q = VertexErrorQuadrics[a] + VertexErrorQuadrics[b] + VertexErrorQuadrics[c] + VertexErrorQuadrics[d];
-            var posA = VertexPositionBuffer[a];
-            var posB = VertexPositionBuffer[b];
-            float costA = q.ComputeError(posA), costB = q.ComputeError(posB);
-            merge.IsSynchronizedSeamCollapse = true;
-            if (costA > costB)
-            {
-                (a,b) = (b,a);
-                (c,d) = (d,c);
-                merge.Position = posB;
-                merge.Cost = math.max(0, costB);
-            }
-            else
-            {
-                merge.Position = posA;
-                merge.Cost = math.max(0, costA);
-            }
-            if (!math.isfinite(costA) || !math.isfinite(costB)) return;
-            merge.VertexAIndex = a;
-            merge.VertexBIndex = b;
-            merge.VertexAVersion = VertexVersions[a];
-            merge.VertexBVersion = VertexVersions[b];
-            merge.PartnerVertexAVersion = VertexVersions[c];
-            merge.PartnerVertexBVersion = VertexVersions[d];
-            VertexMerges.Enqueue(merge);
+            return IsValidSingleMerge(merge) && IsValidSingleMerge(GetPartnerMerge(merge));
         }
 
         readonly VertexMerge GetPartnerMerge(VertexMerge merge)
@@ -356,8 +322,18 @@ namespace Meshia.MeshSimplification
             if (merge.IsSynchronizedSeamCollapse)
             {
                 var other = GetPartnerMerge(merge);
-                ApplyMerge(merge);
-                ApplyMerge(other);
+                // Refresh candidates only after both sides have their new geometry and versions.
+                using var seamEdges = new NativeList<int2>(Allocator.Temp);
+                ApplyMerge(merge, seamEdges);
+                ApplyMerge(other, seamEdges);
+                using var queued = new NativeHashSet<int2>(seamEdges.Length, Allocator.Temp);
+                foreach (var edge in seamEdges)
+                {
+                    if (IsDiscardedVertex(edge.x) || IsDiscardedVertex(edge.y) ||
+                        !MergeFactory.TryComputeCandidate(edge, out var candidate)) continue;
+                    if (queued.Add(new int2(candidate.VertexAIndex, candidate.VertexBIndex)))
+                        EnqueueCandidate(candidate);
+                }
             }
             else
                 ApplyMerge(merge);
@@ -461,7 +437,7 @@ namespace Meshia.MeshSimplification
             }
 
         }
-        public void ApplyMerge(VertexMerge merge)
+        void ApplyMerge(VertexMerge merge, NativeList<int2> seamEdges = default)
         {
             using (ProfilerMarkers.ApplyMerge.Auto())
             {
@@ -486,7 +462,11 @@ namespace Meshia.MeshSimplification
                     (vertexA, vertexB) = (vertexB, vertexA);
                 }
 
-                if (!merge.IsSynchronizedSeamCollapse && !(shouldPreserveVertexA | shouldPreserveVertexB))
+                if (merge.IsSynchronizedSeamCollapse)
+                {
+                    VertexPositionBuffer[vertexA] = merge.Position;
+                }
+                else if (!(shouldPreserveVertexA | shouldPreserveVertexB))
                 {
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }
@@ -575,18 +555,7 @@ namespace Meshia.MeshSimplification
                     {
                         foreach (var vertexAOpponentVertex in VertexMergeOpponentVertices.GetValuesForKey(vertexA))
                         {
-                            if (MergeFactory.TryComputeMerge(new(vertexA, vertexAOpponentVertex), out var position, out var cost))
-                            {
-                                VertexMerges.Enqueue(new VertexMerge
-                                {
-                                    VertexAIndex = vertexA,
-                                    VertexBIndex = vertexAOpponentVertex,
-                                    VertexAVersion = VertexVersions[vertexA],
-                                    VertexBVersion = VertexVersions[vertexAOpponentVertex],
-                                    Position = position,
-                                    Cost = cost,
-                                });
-                            }
+                            RefreshMergeCandidate(new int2(vertexA, vertexAOpponentVertex), seamEdges);
 
                         }
 
@@ -612,17 +581,8 @@ namespace Meshia.MeshSimplification
                                     }
                                 }
 
-                                if (MergeFactory.TryComputeMerge(new(vertexA, vertexBOpponentVertex), out var position, out var cost))
+                                if (RefreshMergeCandidate(new int2(vertexA, vertexBOpponentVertex), seamEdges))
                                 {
-                                    VertexMerges.Enqueue(new VertexMerge
-                                    {
-                                        VertexAIndex = vertexA,
-                                        VertexBIndex = vertexBOpponentVertex,
-                                        VertexAVersion = VertexVersions[vertexA],
-                                        VertexBVersion = VertexVersions[vertexBOpponentVertex],
-                                        Position = position,
-                                        Cost = cost,
-                                    });
                                     VertexMergeOpponentVertices.Add(vertexA, vertexBOpponentVertex);
                                     VertexMergeOpponentVertices.Add(vertexBOpponentVertex, vertexA);
                                 }
@@ -657,6 +617,32 @@ namespace Meshia.MeshSimplification
                 }
             }
         }
+        bool RefreshMergeCandidate(int2 edge, NativeList<int2> seamEdges)
+        {
+            var factory = MergeFactory;
+            if (factory.TouchesSeam(edge))
+            {
+                // Keep the adjacency even when a seam candidate isn't currently possible.
+                if (seamEdges.IsCreated) seamEdges.Add(edge);
+                return true;
+            }
+            if (!factory.TryComputeCandidate(edge, out var merge)) return false;
+            EnqueueCandidate(merge);
+            return true;
+        }
+
+        void EnqueueCandidate(VertexMerge merge)
+        {
+            merge.VertexAVersion = VertexVersions[merge.VertexAIndex];
+            merge.VertexBVersion = VertexVersions[merge.VertexBIndex];
+            if (merge.IsSynchronizedSeamCollapse)
+            {
+                merge.PartnerVertexAVersion = VertexVersions[SeamVertexPartners[merge.VertexAIndex]];
+                merge.PartnerVertexBVersion = VertexVersions[SeamVertexPartners[merge.VertexBIndex]];
+            }
+            VertexMerges.Enqueue(merge);
+        }
+
         readonly ref int3 GetTriangleVertices(int triangleIndex)
         {
             return ref Triangles.ElementAt(triangleIndex);

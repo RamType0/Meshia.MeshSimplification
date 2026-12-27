@@ -13,6 +13,63 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierTests
     {
+        [TestCase(false, 5f)]
+        [TestCase(true, 4f)]
+        public void InitialSeamCandidateUsesSharedQuadricAndAverageCost(bool invertible, float expectedCost)
+        {
+            using var vertices = new NativeArray<float3>(new[]
+            {
+                float3.zero, new float3(2, 0, 0), float3.zero, new float3(2, 0, 0),
+                new float3(0, 1, 0), new float3(0, -1, 0),
+            }, Allocator.Temp);
+            var left = new ErrorQuadric(new Unity.Mathematics.Geometry.Plane(math.right(), vertices[0]));
+            var right = new ErrorQuadric(new Unity.Mathematics.Geometry.Plane(math.right(), vertices[1]));
+            using var quadrics = new NativeArray<ErrorQuadric>(new[]
+            {
+                left, right,
+                invertible ? new ErrorQuadric(new Unity.Mathematics.Geometry.Plane(math.up(), new float3(0, 1, 0))) : left,
+                invertible ? new ErrorQuadric(new Unity.Mathematics.Geometry.Plane(math.forward(), float3.zero)) : right,
+                default, default,
+            }, Allocator.Temp);
+            using var triangles = new NativeArray<int3>(new[] { new int3(0, 1, 4), new int3(3, 2, 5) }, Allocator.Temp);
+            using var containingTriangles = new NativeParallelMultiHashMap<int, int>(6, Allocator.Temp);
+            for (int t = 0; t < triangles.Length; ++t)
+                for (int j = 0; j < 3; ++j)
+                    containingTriangles.Add(triangles[t][j], t);
+            using var partners = new NativeList<int>(6, Allocator.Temp);
+            foreach (var partner in new[] { 2, 3, 0, 1, -1, -1 }) partners.Add(partner);
+            using var edges = new NativeArray<int2>(new[] { new int2(0, 1), new int2(2, 3) }, Allocator.Temp);
+            using var border = new NativeBitArray(6, Allocator.Temp);
+            using var preserveBones = new NativeBitArray(0, Allocator.Temp);
+            using var boneIndices = new NativeArray<uint>(new uint[] { 0, 1, 0, 1, 0, 0 }, Allocator.Temp);
+            using var boneWeights = new NativeArray<float>(new[] { 1f, 1f, 1f, 1f, 1f, 1f }, Allocator.Temp);
+            using var merges = new NativeArray<VertexMerge>(2, Allocator.Temp);
+            var job = new ComputeMergesJob
+            {
+                Edges = edges,
+                SeamVertexPartners = partners,
+                SynchronizeSeamCollapses = true,
+                Triangles = triangles,
+                VertexContainingTriangles = containingTriangles,
+                VertexPositionBuffer = vertices,
+                VertexErrorQuadrics = quadrics,
+                VertexIsBorderEdgeBits = border,
+                PreserveBorderEdgesBoneIndices = preserveBones,
+                VertexBlendIndicesBuffer = boneIndices,
+                VertexBlendWeightBuffer = boneWeights,
+                BoneWeightDifferenceCost = 3f,
+                UnorderedDirtyVertexMerges = merges,
+            };
+            job.Execute(0);
+            job.Execute(1);
+
+            var merge = merges[0];
+            Assert.That(merge.IsSynchronizedSeamCollapse, Is.True);
+            Assert.That(merge.Position, Is.EqualTo(new float3(1, invertible ? 1 : 0, 0)));
+            Assert.That(merge.Cost, Is.EqualTo(expectedCost).Within(1e-6f));
+            Assert.That(float.IsPositiveInfinity(merges[1].Cost), Is.True);
+        }
+
         [TestCase(1, 1, 0)]
         [TestCase(1, 0, 0)]
         [TestCase(1, 0, 1)]

@@ -24,6 +24,9 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
+        public bool SynchronizeSeamCollapses;
+        [ReadOnly] public NativeList<int> SeamVertexPartners;
+        [ReadOnly] public NativeArray<int3> Triangles;
 
         [ReadOnly]
         public NativeBitArray PreserveBorderEdgesBoneIndices;
@@ -46,35 +49,15 @@ namespace Meshia.MeshSimplification
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
                 BoneWeightDifferenceCost = BoneWeightDifferenceCost,
+                SynchronizeSeamCollapses = SynchronizeSeamCollapses,
+                SeamVertexPartners = SeamVertexPartners,
+                Triangles = Triangles,
             };
             var edge = Edges[index];
-            VertexMerge merge;
-            if (mergeFactory.TryComputeMerge(edge, out var position, out var cost))
-            {
-                merge = new()
-                {
-                    VertexAIndex = edge.x,
-                    VertexBIndex = edge.y,
-                    VertexAVersion = 0,
-                    VertexBVersion = 0,
-                    Position = position,
-                    Cost = cost,
-                };
-
-            }
-            else
-            {
-
-                merge = new()
-                {
-                    VertexAIndex = edge.x,
-                    VertexBIndex = edge.y,
-                    VertexAVersion = 0,
-                    VertexBVersion = 0,
-                    Position = float.NaN,
-                    Cost = float.PositiveInfinity,
-                };
-            }
+            mergeFactory.TryComputeCandidate(edge, out var merge);
+            // Both edges remain in the opponent lookup, but only the canonical one is queued.
+            if (merge.IsSynchronizedSeamCollapse && merge.VertexAIndex != edge.x)
+                merge.Cost = float.PositiveInfinity;
             UnorderedDirtyVertexMerges[index] = merge;
 
         }

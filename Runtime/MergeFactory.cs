@@ -12,6 +12,9 @@ namespace Meshia.MeshSimplification
         public NativeArray<uint> VertexBlendIndicesBuffer;
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
+        public bool SynchronizeSeamCollapses;
+        public NativeList<int> SeamVertexPartners;
+        public NativeArray<int3> Triangles;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -41,8 +44,6 @@ namespace Meshia.MeshSimplification
                 var positionX = VertexPositionBuffer[vertices.x];
                 var positionY = VertexPositionBuffer[vertices.y];
 
-                float vertexError;
-
                 var preserveX = IsVertexPreserved(vertices.x);
                 var preserveY = IsVertexPreserved(vertices.y);
                 if (preserveX && preserveY)
@@ -51,80 +52,109 @@ namespace Meshia.MeshSimplification
                     cost = float.PositiveInfinity;
                     return false;
                 }
-                else if (preserveX)
-                {
-                    position = positionX;
-                    goto ComputeVertexError;
-                }
-                else if (preserveY)
-                {
-                    position = positionY;
-                    goto ComputeVertexError;
-                }
 
-                var determinant = q.Determinant1();
-                if (determinant != 0)
+                float vertexError;
+                if (preserveX || preserveY)
                 {
-                    position = new float3
-                    {
-                        x = -1 / determinant * q.Determinant2(),
-                        y = 1 / determinant * q.Determinant3(),
-                        z = -1 / determinant * q.Determinant4(),
-                    };
-
-                    goto ComputeVertexError;
+                    position = preserveX ? positionX : positionY;
+                    vertexError = q.ComputeError(position);
                 }
                 else
                 {
-                    var positionZ = (positionX + positionY) * 0.5f;
-                    var errorX = q.ComputeError(positionX);
-                    var errorY = q.ComputeError(positionY);
-                    var errorZ = q.ComputeError(positionZ);
-
-                    if (errorX < errorY)
-                    {
-                        if (errorX < errorZ)
-                        {
-                            position = positionX;
-                            vertexError = errorX;
-
-                        }
-                        else
-                        {
-                            position = positionZ;
-                            vertexError = errorZ;
-                        }
-                    }
-                    else
-                    {
-                        if (errorY < errorZ)
-                        {
-                            position = positionY;
-                            vertexError = errorY;
-                        }
-                        else
-                        {
-                            position = positionZ;
-                            vertexError = errorZ;
-                        }
-                    }
-
-                    goto ApplyCurvatureError;
+                    vertexError = SolveQuadric(q, positionX, positionY, out position);
                 }
 
-
-            ComputeVertexError:
-                vertexError = q.ComputeError(position);
-
-            ApplyCurvatureError:
-                var curvatureError = PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
-
-                cost = vertexError + curvatureError;
-                cost += ComputeBoneWeightCost(vertices);
+                cost = AddEdgeCosts(vertexError, vertices);
                 return true;
             }
-
         }
+
+        float AddEdgeCosts(float cost, int2 vertices)
+        {
+            cost += PreserveSurfaceCurvature ? ComputeCurvatureError(vertices) : 0;
+            return cost + ComputeBoneWeightCost(vertices);
+        }
+
+        static float SolveQuadric(ErrorQuadric q, float3 positionX, float3 positionY, out float3 position)
+        {
+            var determinant = q.Determinant1();
+            if (determinant != 0)
+            {
+                position = new float3
+                {
+                    x = -1 / determinant * q.Determinant2(),
+                    y = 1 / determinant * q.Determinant3(),
+                    z = -1 / determinant * q.Determinant4(),
+                };
+                return q.ComputeError(position);
+            }
+
+            var midpoint = (positionX + positionY) * 0.5f;
+            var errorX = q.ComputeError(positionX);
+            var errorY = q.ComputeError(positionY);
+            var errorMidpoint = q.ComputeError(midpoint);
+            if (errorX < errorY)
+            {
+                if (errorX < errorMidpoint)
+                {
+                    position = positionX;
+                    return errorX;
+                }
+            }
+            else if (errorY < errorMidpoint)
+            {
+                position = positionY;
+                return errorY;
+            }
+            position = midpoint;
+            return errorMidpoint;
+        }
+
+        internal readonly bool TouchesSeam(int2 edge) => SynchronizeSeamCollapses &&
+            (SeamVertexPartners[edge.x] != -1 || SeamVertexPartners[edge.y] != -1);
+
+        internal bool TryComputeCandidate(int2 edge, out VertexMerge merge)
+        {
+            merge = new VertexMerge { VertexAIndex = edge.x, VertexBIndex = edge.y, Cost = float.PositiveInfinity };
+            if (!TouchesSeam(edge))
+                return TryComputeMerge(edge, out merge.Position, out merge.Cost);
+
+            int2 partner = new(SeamVertexPartners[edge.x], SeamVertexPartners[edge.y]);
+            if (math.any(partner < 0) || edge.x == edge.y || partner.x == edge.y || partner.y == edge.x ||
+                !HasIncidentTriangle(edge) || !HasIncidentTriangle(partner))
+                return false;
+
+            // Use one canonical ordering so either edge produces the same candidate.
+            if (math.cmin(partner) < math.cmin(edge)) (edge, partner) = (partner, edge);
+            if (edge.x > edge.y) (edge, partner) = (edge.yx, partner.yx);
+            if (IsVertexPreserved(edge.x) || IsVertexPreserved(edge.y) ||
+                IsVertexPreserved(partner.x) || IsVertexPreserved(partner.y))
+                return false;
+
+            var q = VertexErrorQuadrics[edge.x] + VertexErrorQuadrics[edge.y] +
+                VertexErrorQuadrics[partner.x] + VertexErrorQuadrics[partner.y];
+            var error = SolveQuadric(q, VertexPositionBuffer[edge.x], VertexPositionBuffer[edge.y], out var position);
+            var cost = AddEdgeCosts(AddEdgeCosts(math.max(0f, error), edge), partner) * 0.5f;
+            if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return false;
+
+            merge = new VertexMerge
+            {
+                VertexAIndex = edge.x,
+                VertexBIndex = edge.y,
+                Position = position,
+                Cost = cost,
+                IsSynchronizedSeamCollapse = true,
+            };
+            return true;
+        }
+
+        readonly bool HasIncidentTriangle(int2 edge)
+        {
+            foreach (int triangle in VertexContainingTriangles.GetValuesForKey(edge.x))
+                if (math.any(Triangles[triangle] == edge.y)) return true;
+            return false;
+        }
+
         internal float ComputeBoneWeightCost(int2 vertices)
         {
             if (!(BoneWeightDifferenceCost > 0 && math.isfinite(BoneWeightDifferenceCost)) ||

@@ -1133,6 +1133,9 @@ namespace Meshia.MeshSimplification
                 VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 Edges = edges.AsDeferredJobArray(),
+                Triangles = Triangles.AsDeferredJobArray(),
+                SeamVertexPartners = SeamVertexPartners,
+                SynchronizeSeamCollapses = Options.SynchronizeSeamCollapses,
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
                 
                 PreserveBorderEdges = Options.PreserveBorderEdges,
@@ -1157,6 +1160,9 @@ namespace Meshia.MeshSimplification
             var collectVertexMergeOpponentsJob = new CollectVertexMergeOpponmentsJob
             {
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
+                Edges = edges.AsDeferredJobArray(),
+                SeamVertexPartners = SeamVertexPartners,
+                SynchronizeSeamCollapses = Options.SynchronizeSeamCollapses,
                 VertexMergeOpponentVertices = VertexMergeOpponentVertices,
             }.Schedule(computeMergesJob);
             var collectVertexMergesJob = new CollectVertexMergesJob
