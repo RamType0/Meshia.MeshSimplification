@@ -25,29 +25,40 @@ namespace Meshia.MeshSimplification
             public int Count;
         }
 
-        static int2 EdgeKey(int vertexA, int vertexB) => new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
+        static int2 UndirectedEdgeKey(int vertexA, int vertexB) => new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
 
         public void Execute()
         {
-            int count = VertexPositionBuffer.Length;
-            GeometryParents.ResizeUninitialized(count);
-            VertexIsBorderEdgeBits.Resize(count);
+            var vertexCount = VertexPositionBuffer.Length;
+            GeometryParents.ResizeUninitialized(vertexCount);
+            VertexIsBorderEdgeBits.Resize(vertexCount);
             VertexIsBorderEdgeBits.Clear();
-            using var representatives = new NativeParallelMultiHashMap<float3, int>(count, Allocator.Temp);
-            int stride = count == 0 ? 0 : VertexBlendWeightBuffer.Length / count;
-            for (int wedge = 0; wedge < count; wedge++)
+            using var positionToParentVertexIdMap = new NativeParallelMultiHashMap<float3, int>(vertexCount, Allocator.Temp);
+            int stride = vertexCount == 0 ? 0 : VertexBlendWeightBuffer.Length / vertexCount;
+            for (int vertexId = 0; vertexId < vertexCount; vertexId++)
             {
-                GeometryParents[wedge] = wedge;
-                var position = VertexPositionBuffer[wedge];
-                bool cannotShare = VertexIsDiscardedBits.IsSet(wedge) || !math.all(math.isfinite(position));
-                if (cannotShare) continue;
-                foreach (int candidate in representatives.GetValuesForKey(position))
+                GeometryParents[vertexId] = vertexId;
+                var position = VertexPositionBuffer[vertexId];
+
+                bool cannotShare = VertexIsDiscardedBits.IsSet(vertexId) || !math.all(math.isfinite(position));
+                if (cannotShare)
                 {
-                    if (!BoneWeightsEqual(candidate, wedge, stride)) continue;
-                    GeometryParents[wedge] = candidate;
-                    break;
+                    continue;
                 }
-                if (GeometryParents[wedge] == wedge) representatives.Add(position, wedge);
+
+                foreach (int parentCandidate in positionToParentVertexIdMap.GetValuesForKey(position))
+                {
+                    if (BoneWeightsEqual(parentCandidate, vertexId, stride))
+                    {
+                        GeometryParents[vertexId] = parentCandidate;
+                        break;
+                    }
+                }
+
+                if (GeometryParents[vertexId] == vertexId)
+                {
+                    positionToParentVertexIdMap.Add(position, vertexId);
+                }
             }
 
             using var ownedIncidence = new NativeHashMap<int2, EdgeIncidence>(Edges.Count, Allocator.Temp);
@@ -55,19 +66,32 @@ namespace Meshia.MeshSimplification
             using var seenRawFaces = new NativeHashSet<int3>(Triangles.Length, Allocator.Temp);
             foreach (var triangle in Triangles)
             {
-                bool repeatsIndex = triangle.x == triangle.y || triangle.y == triangle.z || triangle.z == triangle.x;
-                if (repeatsIndex) continue;
+                var isDegeneratedTriangle = triangle.x == triangle.y || triangle.y == triangle.z || triangle.z == triangle.x;
+                if (isDegeneratedTriangle)
+                {
+                    continue;
+                }
+
                 var faceKey = triangle.x < triangle.y && triangle.x < triangle.z ? triangle
                     : triangle.y < triangle.z ? triangle.yzx : triangle.zxy;
                 if (!seenRawFaces.Add(faceKey)) continue;
                 for (int corner = 0; corner < 3; corner++)
                 {
-                    int a = GeometryParents[triangle[corner]], b = GeometryParents[triangle[(corner + 1) % 3]];
-                    var key = EdgeKey(a, b);
+                    var vertexA = GeometryParents[triangle[corner]];
+                    var vertexB = GeometryParents[triangle[(corner + 1) % 3]];
+                    var key = UndirectedEdgeKey(vertexA, vertexB);
                     incidence.TryGetValue(key, out var edge);
-                    if (edge.Count == 0) edge.FirstStart = a;
+                    if (edge.Count == 0)
+                    {
+                        edge.FirstStart = vertexA;
+                    }
+
                     edge.Count++;
-                    if (edge.Count == 2) edge.OppositeWinding = edge.FirstStart != a;
+                    if (edge.Count == 2)
+                    {
+                        edge.OppositeWinding = edge.FirstStart != vertexA;
+                    }
+
                     incidence[key] = edge;
                 }
             }
@@ -77,7 +101,7 @@ namespace Meshia.MeshSimplification
                 if (Edges.Contains(edge.yx)) continue;
                 int a = GeometryParents[edge.x], b = GeometryParents[edge.y];
                 bool closesSplitEdge = a != b &&
-                    incidence.TryGetValue(EdgeKey(a, b), out var faces) &&
+                    incidence.TryGetValue(UndirectedEdgeKey(a, b), out var faces) &&
                     faces.Count == 2 && faces.OppositeWinding;
                 if (!closesSplitEdge) MarkOpenEdge(edge);
             }
