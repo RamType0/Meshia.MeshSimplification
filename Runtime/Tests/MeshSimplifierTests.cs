@@ -191,6 +191,21 @@ namespace Meshia.MeshSimplification.Tests
                 out _, out _), Is.False);
         }
 
+        [TestCase(-2f)]
+        [TestCase(2f)]
+        public void UnmatchedWedgeExtrapolatesAlongMostParallelEdge(float x)
+        {
+            var displacement = new float3(x, 0.5f, 0f);
+            Assert.That(SimplifyJob.TryGetWedgeEdgeExtrapolation(
+                new float3(1, 0, 0), displacement, out float score, out float factor), Is.True);
+            Assert.That(factor, Is.EqualTo(x));
+            Assert.That(SimplifyJob.TryGetWedgeEdgeExtrapolation(
+                new float3(0, 10, 0), displacement, out float otherScore, out _), Is.True);
+            Assert.That(otherScore, Is.LessThan(score));
+            Assert.That(SimplifyJob.TryGetWedgeEdgeExtrapolation(
+                float3.zero, displacement, out _, out _), Is.False);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void SharedSeamGeometryCanCollapseAgainWithoutAMatchingWedgeEdge(bool useBarycentric)

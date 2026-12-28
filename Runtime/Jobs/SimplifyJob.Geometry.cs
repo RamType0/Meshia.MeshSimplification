@@ -186,15 +186,16 @@ namespace Meshia.MeshSimplification
                     survivors.Add(wedge);
                 }
             }
-            if (Options.UseBarycentricCoordinateInterpolation)
+            // Use surviving faces before moving any of their vertices.
+            foreach (int wedge in survivors)
             {
-                // Use surviving faces before moving any of their vertices.
-                foreach (int wedge in survivors)
-                {
-                    bool isMatchedTarget = wedge == firstMatch.y || wedge == secondMatch.y;
-                    if (!isMatchedTarget)
-                        ExtrapolateWedgeAttributes(wedge, merge.Position);
-                }
+                bool isMatchedTarget = wedge == firstMatch.y || wedge == secondMatch.y;
+                if (isMatchedTarget) continue;
+
+                if (Options.UseBarycentricCoordinateInterpolation)
+                    ExtrapolateWedgeAttributes(wedge, merge.Position);
+                else
+                    ExtrapolateWedgeAttributesAlongEdge(wedge, merge.Position);
             }
             foreach (int wedge in survivors)
             {
@@ -243,6 +244,57 @@ namespace Meshia.MeshSimplification
             }
             if (bestFace >= 0)
                 MergeTriangleAttributes(Triangles[bestFace], wedge, bestWeights);
+        }
+
+        void ExtrapolateWedgeAttributesAlongEdge(int wedge, float3 position)
+        {
+            var origin = VertexPositionBuffer[wedge];
+            var displacement = position - origin;
+            if (!math.any(displacement != 0f)) return;
+
+            int bestNeighbor = -1;
+            float bestScore = float.NegativeInfinity;
+            float bestFactor = 0f;
+            foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
+            {
+                var triangle = Triangles[face];
+                for (int corner = 0; corner < 3; corner++)
+                {
+                    int neighbor = triangle[corner];
+                    if (neighbor == wedge) continue;
+
+                    var edge = VertexPositionBuffer[neighbor] - origin;
+                    if (!TryGetWedgeEdgeExtrapolation(edge, displacement, out float score, out float factor))
+                        continue;
+                    bool isBetterEdge = score > bestScore || (score == bestScore && neighbor < bestNeighbor);
+                    if (!isBetterEdge) continue;
+
+                    bestNeighbor = neighbor;
+                    bestScore = score;
+                    bestFactor = factor;
+                }
+            }
+
+            if (bestNeighbor >= 0)
+            {
+                MergeEdgeVectorAttributes(wedge, bestNeighbor, bestFactor);
+                MergeBlendShapes(wedge, bestNeighbor, bestFactor);
+            }
+        }
+
+        internal static bool TryGetWedgeEdgeExtrapolation(float3 edge, float3 displacement,
+            out float score, out float factor)
+        {
+            score = default;
+            factor = default;
+            float lengthSquared = math.lengthsq(edge);
+            if (!(lengthSquared > 0f) || !math.isfinite(lengthSquared)) return false;
+
+            float projection = math.dot(displacement, edge);
+            // Compare alignment in either direction. Keep the signed factor for extrapolation.
+            score = math.abs(projection) * math.rsqrt(lengthSquared);
+            factor = projection / lengthSquared;
+            return math.isfinite(score) && math.isfinite(factor);
         }
 
         internal static bool TryGetWedgeExtrapolation(float3 edge1, float3 edge2, float3 displacement,

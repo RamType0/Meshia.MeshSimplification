@@ -535,21 +535,8 @@ namespace Meshia.MeshSimplification
 
                     if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
 
-                    MergeNormalVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
-                    MergeNormalVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
-
-                    MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord1Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord2Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord3Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord4Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord5Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
-
+                    MergeEdgeVectorAttributes(vertexA, vertexB, lerpFactor);
                     if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
-
                     MergeBlendShapes(vertexA, vertexB, lerpFactor);
                 }
             }
@@ -557,6 +544,22 @@ namespace Meshia.MeshSimplification
 
 
         }
+        void MergeEdgeVectorAttributes(int vertexA, int vertexB, float lerpFactor)
+        {
+            MergeNormalVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
+            MergeNormalVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
+
+            MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord1Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord2Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord3Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord4Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord5Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
+        }
+
         void MergeTriangleAttributes(int3 triangle, int vertexA, float3 barycentricCoordinate)
         {
             MergeNormalVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
