@@ -1,5 +1,5 @@
 using System;
-using Unity.Collections.LowLevel.Unsafe;
+using Unity.Collections;
 using Unity.Mathematics;
 
 namespace Meshia.MeshSimplification
@@ -8,10 +8,10 @@ namespace Meshia.MeshSimplification
     {
         readonly ReadOnlySpan<int3> Triangles;
         readonly ReadOnlySpan<int> GeometryParents;
-        readonly UnsafeParallelMultiHashMap<int, int> GeometryFaces;
+        readonly NativeParallelMultiHashMap<int, int>.ReadOnly GeometryFaces;
 
         public WedgeMatcher(ReadOnlySpan<int3> triangles, ReadOnlySpan<int> geometryParents,
-            UnsafeParallelMultiHashMap<int, int> geometryFaces)
+            NativeParallelMultiHashMap<int, int>.ReadOnly geometryFaces)
         {
             Triangles = triangles;
             GeometryParents = geometryParents;
@@ -30,7 +30,9 @@ namespace Meshia.MeshSimplification
         {
             var first = new int2(-1);
             var second = new int2(-1);
-            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
+            if (!GeometryFaces.TryGetFirstValue(vertexB, out int triangle, out var iterator))
+                return new WedgeMatches(first, second);
+            do
             {
                 var wedges = Triangles[triangle];
                 var geometry = GetGeometryTriangle(wedges, GeometryParents);
@@ -46,7 +48,7 @@ namespace Meshia.MeshSimplification
                 if (!math.any(same)) second = pair;
                 else if (!math.all(same)) first = new int2(-1);
                 break;
-            }
+            } while (GeometryFaces.TryGetNextValue(out triangle, ref iterator));
             return new WedgeMatches(first, second);
         }
     }

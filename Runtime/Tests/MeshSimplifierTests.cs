@@ -129,6 +129,7 @@ namespace Meshia.MeshSimplification.Tests
             source.boneWeights = skin;
             var first = new Mesh();
             var second = new Mesh();
+            var incremental = new Mesh();
             try
             {
                 var options = MeshSimplifierOptions.Default;
@@ -143,12 +144,55 @@ namespace Meshia.MeshSimplification.Tests
                 Assert.That(second.triangles.Length, Is.EqualTo(9));
                 var finalPair = FindSharedChartPoint(second);
                 Assert.That(finalPair, Is.Not.EqualTo(initialPair), "The shared geometry must be able to move on the second collapse");
+
+                using var meshDataArray = Mesh.AcquireReadOnlyMeshData(source);
+                var meshData = meshDataArray[0];
+                using var blendShapes = new NativeList<BlendShapeData>(Allocator.TempJob);
+                var simplifier = new MeshSimplifier(Allocator.TempJob);
+                try
+                {
+                    var load = simplifier.ScheduleLoadMeshData(meshData, options);
+                    target.Value = 4;
+                    var firstStep = simplifier.ScheduleSimplify(meshData, blendShapes, target, load);
+                    target.Value = 3;
+                    var secondStep = simplifier.ScheduleSimplify(meshData, blendShapes, target, firstStep);
+                    WriteResult(secondStep);
+                    AssertMatches(second);
+
+                    // Reloading the same input must reset the cached seam state.
+                    load = simplifier.ScheduleLoadMeshData(meshData, options);
+                    target.Value = 4;
+                    WriteResult(simplifier.ScheduleSimplify(meshData, blendShapes, target, load));
+                    AssertMatches(first);
+                }
+                finally
+                {
+                    simplifier.Dispose();
+                }
+
+                void WriteResult(JobHandle dependency)
+                {
+                    var output = Mesh.AllocateWritableMeshData(1);
+                    using var outputShapes = new NativeList<BlendShapeData>(Allocator.TempJob);
+                    simplifier.ScheduleWriteMeshData(meshData, blendShapes, output[0], outputShapes, dependency).Complete();
+                    Mesh.ApplyAndDisposeWritableMeshData(output, incremental);
+                    incremental.bindposes = source.bindposes;
+                }
+
+                void AssertMatches(Mesh expected)
+                {
+                    Assert.That(incremental.triangles, Is.EqualTo(expected.triangles));
+                    Assert.That(incremental.vertices, Is.EqualTo(expected.vertices));
+                    Assert.That(incremental.uv, Is.EqualTo(expected.uv));
+                    Assert.That(incremental.boneWeights, Is.EqualTo(expected.boneWeights));
+                }
             }
             finally
             {
                 Object.DestroyImmediate(source);
                 Object.DestroyImmediate(first);
                 Object.DestroyImmediate(second);
+                Object.DestroyImmediate(incremental);
             }
         }
 

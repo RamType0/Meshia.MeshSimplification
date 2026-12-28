@@ -9,9 +9,12 @@ namespace Meshia.MeshSimplification
         // Triangles contain wedge indices; the persistent forest maps them to
         // geometry vertices. A representative can outlive its original wedge.
         public NativeList<int> GeometryParents;
-        private UnsafeList<int> GeometryVersions;
-        private UnsafeList<byte> GeometryLocked;
-        private UnsafeParallelMultiHashMap<int, int> GeometryFaces;
+        public NativeList<int> GeometryVersions;
+        public NativeList<byte> GeometryLocked;
+        public NativeParallelMultiHashMap<int, int> GeometryFaces;
+
+        // A nonempty version buffer marks initialized geometry state for this load.
+        readonly bool HasGeometryState => GeometryVersions.Length != 0;
 
         readonly bool HasSharedGeometry()
         {
@@ -20,15 +23,11 @@ namespace Meshia.MeshSimplification
             return false;
         }
 
-        void ExecuteGeometry()
+        void InitializeGeometryState()
         {
             int count = GeometryParents.Length;
-            using var versions = new UnsafeList<int>(count, Allocator.Temp);
-            using var locked = new UnsafeList<byte>(count, Allocator.Temp);
-            using var faces = new UnsafeParallelMultiHashMap<int, int>(Triangles.Length * 3, Allocator.Temp);
-            GeometryVersions = versions;
-            GeometryLocked = locked;
-            GeometryFaces = faces;
+            int faceCapacity = Triangles.Length * 3;
+            if (GeometryFaces.Capacity < faceCapacity) GeometryFaces.Capacity = faceCapacity;
             GeometryVersions.Resize(count, NativeArrayOptions.ClearMemory);
             GeometryLocked.Resize(count, NativeArrayOptions.ClearMemory);
             BuildGeometry();
@@ -41,8 +40,6 @@ namespace Meshia.MeshSimplification
                 foreach (int neighbor in neighbors)
                     if (vertex < neighbor) QueueGeometryEdge(vertex, neighbor);
             }
-            Simplify();
-            GeometryFaces = default;
         }
 
         void BuildGeometry()
@@ -203,7 +200,7 @@ namespace Meshia.MeshSimplification
             using var faces = new UnsafeList<int>(16, Allocator.Temp);
             using var touched = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces).FindMatches(vertexA, vertexB);
+            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly()).FindMatches(vertexA, vertexB);
             var firstMatch = matches.First;
             var secondMatch = matches.Second;
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);

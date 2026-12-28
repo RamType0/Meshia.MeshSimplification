@@ -79,10 +79,9 @@ namespace Meshia.MeshSimplification
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
             TriangleCount = DiscardedTriangle.Length - DiscardedTriangle.CountBits(0, DiscardedTriangle.Length);
-            if (Options.StitchSeamEdges && HasSharedGeometry())
-                ExecuteGeometry();
-            else
-                Simplify();
+            bool needsGeometryInitialization = Options.StitchSeamEdges && !HasGeometryState && HasSharedGeometry();
+            if (needsGeometryInitialization) InitializeGeometryState();
+            Simplify();
         }
 
         void Simplify()
@@ -172,7 +171,7 @@ namespace Meshia.MeshSimplification
 
         void ApplyMerge(VertexMerge merge)
         {
-            if (GeometryFaces.IsCreated)
+            if (HasGeometryState)
             {
                 ApplyGeometryMerge(merge);
             }
@@ -182,7 +181,7 @@ namespace Meshia.MeshSimplification
 
         readonly bool IsValidMerge(VertexMerge merge)
         {
-            return GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidSingleMerge(merge);
+            return HasGeometryState ? IsValidGeometryMerge(merge) : IsValidSingleMerge(merge);
         }
 
         readonly bool IsValidSingleMerge(VertexMerge merge)

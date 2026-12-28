@@ -53,6 +53,9 @@ namespace Meshia.MeshSimplification
         NativeBitArray TriangleIsDiscardedBits;
 
         NativeList<int> GeometryParents;
+        NativeList<int> GeometryVersions;
+        NativeList<byte> GeometryLocked;
+        NativeParallelMultiHashMap<int, int> GeometryFaces;
 
         NativeMinPriorityQueue<VertexMerge> VertexMerges;
 
@@ -431,6 +434,9 @@ namespace Meshia.MeshSimplification
             TriangleIsDiscardedBits = new(0, allocator, NativeArrayOptions.UninitializedMemory);
 
             GeometryParents = new(allocator);
+            GeometryVersions = new(allocator);
+            GeometryLocked = new(allocator);
+            GeometryFaces = new(0, allocator);
 
             VertexMerges = new(allocator);
             Options = default;
@@ -465,6 +471,12 @@ namespace Meshia.MeshSimplification
         public JobHandle ScheduleLoadMeshData(Mesh.MeshData meshData, MeshSimplifierOptions options, NativeBitArray preserveBorderEdgesBoneIndices, JobHandle dependency = default)
         {
             Options = options;
+            var resetGeometryState = new ResetGeometryStateJob
+            {
+                GeometryVersions = GeometryVersions,
+                GeometryLocked = GeometryLocked,
+                GeometryFaces = GeometryFaces,
+            }.Schedule(dependency);
             var constructVertexPositionBuffer = ScheduleCopyVertexPositionBuffer(meshData, dependency);
             var constructVertexNormalBuffer = ScheduleCopyVertexAttributeBufferAsFloat4(meshData, VertexAttribute.Normal, dependency);
             var constructVertexTangentBuffer = ScheduleCopyVertexAttributeBufferAsFloat4(meshData, VertexAttribute.Tangent, dependency);
@@ -549,6 +561,7 @@ namespace Meshia.MeshSimplification
                 collectVertexContainingSubMeshIndices,
 
                 initializeVertexVersions,
+                resetGeometryState,
 
                 constructVertexErrorQuadrics,
 
@@ -591,6 +604,7 @@ namespace Meshia.MeshSimplification
          /// <param name="meshData">The mesh data to simplify. It must be the same with the mesh which was passed to <see cref="ScheduleLoadMeshData(Mesh.MeshData, MeshSimplifierOptions, JobHandle)"/>.</param>
          /// <param name="blendShapes">The blend shapes of the <paramref name="meshData"/>.</param>
          /// <param name="target">The simplification target for this mesh simplification.</param>
+         /// <param name="preserveBorderEdgesBoneIndices">The same bone selection used to load the mesh. Keep its contents unchanged across simplification calls for this load.</param>
          /// <param name="dependency">The handle of a job which the new job will depend upon.</param>
          /// <returns>The handle of the new job.</returns>
          /// <remarks>
@@ -630,6 +644,9 @@ namespace Meshia.MeshSimplification
                 VertexMerges = VertexMerges,
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 GeometryParents = GeometryParents,
+                GeometryVersions = GeometryVersions,
+                GeometryLocked = GeometryLocked,
+                GeometryFaces = GeometryFaces,
             }.Schedule(dependency);
         }
 
@@ -714,6 +731,9 @@ namespace Meshia.MeshSimplification
                 VertexIsBorderEdgeBits.Dispose(inputDeps),
                 TriangleIsDiscardedBits.Dispose (inputDeps),
                 GeometryParents.Dispose(inputDeps),
+                GeometryVersions.Dispose(inputDeps),
+                GeometryLocked.Dispose(inputDeps),
+                GeometryFaces.Dispose(inputDeps),
                 VertexMerges.Dispose(inputDeps),
             }.CombineDependencies();
         }
@@ -752,9 +772,27 @@ namespace Meshia.MeshSimplification
             VertexIsBorderEdgeBits.Dispose();
             TriangleIsDiscardedBits.Dispose();
             GeometryParents.Dispose();
+            GeometryVersions.Dispose();
+            GeometryLocked.Dispose();
+            GeometryFaces.Dispose();
             VertexMerges.Dispose();
         }
 
+
+        [Unity.Burst.BurstCompile]
+        struct ResetGeometryStateJob : IJob
+        {
+            public NativeList<int> GeometryVersions;
+            public NativeList<byte> GeometryLocked;
+            public NativeParallelMultiHashMap<int, int> GeometryFaces;
+
+            public void Execute()
+            {
+                GeometryVersions.Clear();
+                GeometryLocked.Clear();
+                GeometryFaces.Clear();
+            }
+        }
 
         JobHandle ScheduleCopyVertexPositionBuffer(Mesh.MeshData meshData, JobHandle meshDependency)
         {
