@@ -53,47 +53,12 @@ namespace Meshia.MeshSimplification
                 }
                 else
                 {
-                    vertexError = SolveQuadric(q, positionX, positionY, out position);
+                    vertexError = q.SolveOptimalPosition(positionX, positionY, out position);
                 }
 
                 cost = vertexError + ComputeBoneWeightCost(vertices);
                 return true;
             }
-        }
-
-        internal static float SolveQuadric(ErrorQuadric q, float3 positionX, float3 positionY, out float3 position)
-        {
-            var determinant = q.Determinant1();
-            if (determinant != 0)
-            {
-                position = new float3
-                {
-                    x = -1 / determinant * q.Determinant2(),
-                    y = 1 / determinant * q.Determinant3(),
-                    z = -1 / determinant * q.Determinant4(),
-                };
-                return q.ComputeError(position);
-            }
-
-            var midpoint = (positionX + positionY) * 0.5f;
-            var errorX = q.ComputeError(positionX);
-            var errorY = q.ComputeError(positionY);
-            var errorMidpoint = q.ComputeError(midpoint);
-            if (errorX < errorY)
-            {
-                if (errorX < errorMidpoint)
-                {
-                    position = positionX;
-                    return errorX;
-                }
-            }
-            else if (errorY < errorMidpoint)
-            {
-                position = positionY;
-                return errorY;
-            }
-            position = midpoint;
-            return errorMidpoint;
         }
 
         internal bool TryComputeMerge(int2 edge, out VertexMerge merge)

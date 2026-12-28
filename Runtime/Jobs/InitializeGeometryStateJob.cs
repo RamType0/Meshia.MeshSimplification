@@ -133,7 +133,7 @@ namespace Meshia.MeshSimplification
             var position = Factory.VertexPositionBuffer[vertexA];
             float error = GeometryLocked.IsSet(vertexA)
                 ? quadric.ComputeError(position)
-                : MergeFactory.SolveQuadric(quadric, position, Factory.VertexPositionBuffer[vertexB], out position);
+                : quadric.SolveOptimalPosition(position, Factory.VertexPositionBuffer[vertexB], out position);
             float cost = math.max(0f, error) + Factory.ComputeBoneWeightCost(new int2(vertexA, vertexB));
             bool hasNonFiniteMergeData = !math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost);
             if (hasNonFiniteMergeData) return;
