@@ -54,7 +54,7 @@ namespace Meshia.MeshSimplification
 
         NativeList<int> GeometryParents;
         NativeList<int> GeometryVersions;
-        NativeList<byte> GeometryLocked;
+        NativeBitArray GeometryLocked;
         NativeParallelMultiHashMap<int, int> GeometryFaces;
 
         NativeMinPriorityQueue<VertexMerge> VertexMerges;
@@ -435,7 +435,7 @@ namespace Meshia.MeshSimplification
 
             GeometryParents = new(allocator);
             GeometryVersions = new(allocator);
-            GeometryLocked = new(allocator);
+            GeometryLocked = new(0, allocator, NativeArrayOptions.UninitializedMemory);
             GeometryFaces = new(0, allocator);
 
             VertexMerges = new(allocator);
@@ -783,13 +783,13 @@ namespace Meshia.MeshSimplification
         struct ResetGeometryStateJob : IJob
         {
             public NativeList<int> GeometryVersions;
-            public NativeList<byte> GeometryLocked;
+            public NativeBitArray GeometryLocked;
             public NativeParallelMultiHashMap<int, int> GeometryFaces;
 
             public void Execute()
             {
                 GeometryVersions.Clear();
-                GeometryLocked.Clear();
+                GeometryLocked.Resize(0);
                 GeometryFaces.Clear();
             }
         }

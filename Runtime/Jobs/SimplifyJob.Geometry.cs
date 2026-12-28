@@ -10,7 +10,7 @@ namespace Meshia.MeshSimplification
         // geometry vertices. A representative can outlive its original wedge.
         public NativeList<int> GeometryParents;
         public NativeList<int> GeometryVersions;
-        public NativeList<byte> GeometryLocked;
+        public NativeBitArray GeometryLocked;
         public NativeParallelMultiHashMap<int, int> GeometryFaces;
 
         // A nonempty version buffer marks initialized geometry state for this load.
@@ -29,7 +29,8 @@ namespace Meshia.MeshSimplification
             int faceCapacity = Triangles.Length * 3;
             if (GeometryFaces.Capacity < faceCapacity) GeometryFaces.Capacity = faceCapacity;
             GeometryVersions.Resize(count, NativeArrayOptions.ClearMemory);
-            GeometryLocked.Resize(count, NativeArrayOptions.ClearMemory);
+            GeometryLocked.Resize(count);
+            GeometryLocked.Clear();
             BuildGeometry();
             VertexMerges.Clear();
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
@@ -56,7 +57,7 @@ namespace Meshia.MeshSimplification
                     VertexErrorQuadrics[wedge] = default;
                 }
                 if (factory.IsVertexPreserved(wedge))
-                    GeometryLocked[vertex] = 1;
+                    GeometryLocked.Set(vertex, true);
             }
             for (int triangle = 0; triangle < Triangles.Length; triangle++)
             {
@@ -85,13 +86,13 @@ namespace Meshia.MeshSimplification
         void QueueGeometryEdge(int vertexA, int vertexB)
         {
             bool cannotCollapseEdge = !GeometryFaces.ContainsKey(vertexA) || !GeometryFaces.ContainsKey(vertexB) ||
-                (GeometryLocked[vertexA] != 0 && GeometryLocked[vertexB] != 0);
+                (GeometryLocked.IsSet(vertexA) && GeometryLocked.IsSet(vertexB));
             if (cannotCollapseEdge) return;
-            if (GeometryLocked[vertexB] != 0) (vertexA, vertexB) = (vertexB, vertexA);
+            if (GeometryLocked.IsSet(vertexB)) (vertexA, vertexB) = (vertexB, vertexA);
 
             var quadric = VertexErrorQuadrics[vertexA] + VertexErrorQuadrics[vertexB];
             var position = VertexPositionBuffer[vertexA];
-            float error = GeometryLocked[vertexA] != 0
+            float error = GeometryLocked.IsSet(vertexA)
                 ? quadric.ComputeError(position)
                 : MergeFactory.SolveQuadric(quadric, position, VertexPositionBuffer[vertexB], out position);
             float cost = math.max(0f, error) + MergeFactory.ComputeBoneWeightCost(new int2(vertexA, vertexB));
@@ -139,7 +140,7 @@ namespace Meshia.MeshSimplification
         {
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
             bool mergeIsStaleOrSourceIsLocked = GeometryVersions[a] != merge.VertexAVersion ||
-                GeometryVersions[b] != merge.VertexBVersion || GeometryLocked[b] != 0;
+                GeometryVersions[b] != merge.VertexBVersion || GeometryLocked.IsSet(b);
             if (mergeIsStaleOrSourceIsLocked) return false;
             using var fanA = new NativeHashMap<int, int>(16, Allocator.Temp);
             using var fanB = new NativeHashMap<int, int>(16, Allocator.Temp);
@@ -208,7 +209,7 @@ namespace Meshia.MeshSimplification
             var change = merge.Position != VertexPositionBuffer[vertexA];
             float lengthSquared = math.lengthsq(VertexPositionBuffer[vertexB] - VertexPositionBuffer[vertexA]);
             float lerpFactor = lengthSquared > 0f ? ComputeLerpFactor(vertexA, vertexB, merge.Position) : 0f;
-            bool canUpdateTargetAttributes = GeometryLocked[vertexA] == 0;
+            bool canUpdateTargetAttributes = !GeometryLocked.IsSet(vertexA);
             bool needsWedgeInterpolation = canUpdateTargetAttributes && (math.any(change) || lerpFactor != 0f);
             if (needsWedgeInterpolation)
             {
