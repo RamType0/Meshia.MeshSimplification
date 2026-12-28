@@ -1037,7 +1037,6 @@ namespace Meshia.MeshSimplification
             var collectVertexMergeOpponentsJob = new CollectVertexMergeOpponmentsJob
             {
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
-                Edges = edges.AsDeferredJobArray(),
                 VertexMergeOpponentVertices = VertexMergeOpponentVertices,
             }.Schedule(computeMergesJob);
             var collectVertexMergesJob = new CollectVertexMergesJob

@@ -1,7 +1,6 @@
 ﻿using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
-using Unity.Mathematics;
 namespace Meshia.MeshSimplification
 {
     [BurstCompile]
@@ -9,7 +8,6 @@ namespace Meshia.MeshSimplification
     {
         [ReadOnly]
         public NativeArray<VertexMerge> UnorderedDirtyVertexMerges;
-        [ReadOnly] public NativeArray<int2> Edges;
         public NativeParallelMultiHashMap<int, int> VertexMergeOpponentVertices;
         public void Execute()
         {
@@ -17,11 +15,13 @@ namespace Meshia.MeshSimplification
             VertexMergeOpponentVertices.Capacity = UnorderedDirtyVertexMerges.Length * 2;
             for (int index = 0; index < UnorderedDirtyVertexMerges.Length; index++)
             {
-                var edge = Edges[index];
-                if (float.IsPositiveInfinity(UnorderedDirtyVertexMerges[index].Cost))
+                var merge = UnorderedDirtyVertexMerges[index];
+                if (float.IsPositiveInfinity(merge.Cost))
+                {
                     continue;
-                var vertexA = edge.x;
-                var vertexB = edge.y;
+                }
+                var vertexA = merge.VertexAIndex;
+                var vertexB = merge.VertexBIndex;
                 VertexMergeOpponentVertices.Add(vertexA, vertexB);
                 VertexMergeOpponentVertices.Add(vertexB, vertexA);
             }
