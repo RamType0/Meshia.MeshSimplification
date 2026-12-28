@@ -24,43 +24,51 @@ namespace Meshia.MeshSimplification
             public int Count;
         }
 
-        static int2 EdgeKey(int vertexA, int vertexB) => new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
+        static int2 UndirectedEdgeKey(int vertexA, int vertexB) => new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
 
         public void Execute()
         {
-            int count = VertexPositionBuffer.Length;
-            GeometryParents.ResizeUninitialized(count);
-            VertexIsBorderEdgeBits.Resize(count);
-            VertexIsBorderEdgeBits.Clear();
-            using var positions = new NativeHashMap<float3, int>(count, Allocator.Temp);
-            using var ownedPositionIds = new NativeArray<int>(count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var vertexCount = VertexPositionBuffer.Length;
+            GeometryParents.ResizeUninitialized(vertexCount);
+            VertexIsBorderEdgeBits.Resize(vertexCount, NativeArrayOptions.ClearMemory);
+            using var positions = new NativeHashMap<float3, int>(vertexCount, Allocator.Temp);
+            using var ownedPositionIds = new NativeArray<int>(vertexCount, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
             var positionIds = ownedPositionIds;
             using var ownedIncidence = new NativeHashMap<int2, EdgeIncidence>(Edges.Count, Allocator.Temp);
             var incidence = ownedIncidence;
             using var stitched = new NativeHashSet<int2>(0, Allocator.Temp);
-            for (int wedge = 0; wedge < count; wedge++)
+            for (int vertexId = 0; vertexId < vertexCount; vertexId++)
             {
-                GeometryParents[wedge] = wedge;
-                var position = VertexPositionBuffer[wedge];
-                positionIds[wedge] = VertexIsDiscardedBits.IsSet(wedge) || !math.all(math.isfinite(position)) || positions.TryAdd(position, wedge)
-                    ? wedge : positions[position];
+                GeometryParents[vertexId] = vertexId;
+                var position = VertexPositionBuffer[vertexId];
+                var isInvalidVertex = VertexIsDiscardedBits.IsSet(vertexId) || !math.all(math.isfinite(position));
+                positionIds[vertexId] = isInvalidVertex || positions.TryAdd(position, vertexId)
+                    ? vertexId : positions[position];
             }
             foreach (var triangle in Triangles)
             {
                 if (triangle.x == triangle.y || triangle.y == triangle.z || triangle.z == triangle.x) continue;
                 for (int corner = 0; corner < 3; corner++)
                 {
-                    int a = triangle[corner], b = triangle[(corner + 1) % 3];
-                    var key = EdgeKey(positionIds[a], positionIds[b]);
+                    var vertexA = triangle[corner]; 
+                    var vertexB = triangle[(corner + 1) % 3];
+                    var key = UndirectedEdgeKey(positionIds[vertexA], positionIds[vertexB]);
                     incidence.TryGetValue(key, out var edge);
-                    if (edge.Count == 0) edge.First = new int2(a, b);
-                    else if (edge.Count == 1) edge.Second = new int2(a, b);
+                    switch (edge.Count)
+                    {
+                        case 0:
+                            edge.First = new int2(vertexA, vertexB);
+                            break;
+                        case 1:
+                            edge.Second = new int2(vertexA, vertexB);
+                            break;
+                    }
                     edge.Count++;
                     incidence[key] = edge;
                 }
             }
 
-            int stride = count == 0 ? 0 : VertexBlendWeightBuffer.Length / count;
+            int stride = vertexCount == 0 ? 0 : VertexBlendWeightBuffer.Length / vertexCount;
             foreach (var entry in incidence)
             {
                 var edge = entry.Value;
@@ -75,7 +83,7 @@ namespace Meshia.MeshSimplification
             }
             // Flatten only after all edges have joined their endpoints; a junction
             // can connect more than two wedges through distinct manifold edges.
-            for (int wedge = 0; wedge < count; wedge++)
+            for (int wedge = 0; wedge < vertexCount; wedge++)
                 GeometryParents[wedge] = GeometryRoot(wedge);
             foreach (var edge in Edges)
                 if (!Edges.Contains(edge.yx) && !stitched.Contains(edge)) MarkOpenEdge(edge);
