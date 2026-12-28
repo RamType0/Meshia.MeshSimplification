@@ -61,7 +61,6 @@ namespace Meshia.MeshSimplification
         public Mesh.MeshData Mesh;
 
         public MeshSimplificationTarget SimplificationTarget;
-        [ReadOnly]
         private int VertexCount;
         private int TriangleCount;
         readonly MergeFactory MergeFactory => new()
@@ -98,7 +97,7 @@ namespace Meshia.MeshSimplification
                             : (int)SimplificationTarget.Value;
                         while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
+                            if (IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                             }
@@ -114,7 +113,7 @@ namespace Meshia.MeshSimplification
                             : (int)SimplificationTarget.Value;
                         while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
+                            if (IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                             }
@@ -160,7 +159,7 @@ namespace Meshia.MeshSimplification
                         while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
                         {
                             VertexMerges.Dequeue();
-                            if (GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidMerge(merge))
+                            if (IsValidMerge(merge))
                             {
                                 ApplyMerge(merge);
                                 totalError += merge.Cost;
@@ -182,6 +181,11 @@ namespace Meshia.MeshSimplification
         }
 
         readonly bool IsValidMerge(VertexMerge merge)
+        {
+            return GeometryFaces.IsCreated ? IsValidGeometryMerge(merge) : IsValidSingleMerge(merge);
+        }
+
+        readonly bool IsValidSingleMerge(VertexMerge merge)
         {
             var vertexA = merge.VertexAIndex;
             var vertexB = merge.VertexBIndex;
