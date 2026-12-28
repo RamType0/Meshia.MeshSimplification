@@ -1,16 +1,16 @@
-using Unity.Collections;
+using System;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
 
 namespace Meshia.MeshSimplification
 {
-    readonly struct WedgeMatcher
+    readonly ref struct WedgeMatcher
     {
-        readonly NativeArray<int3> Triangles;
-        readonly NativeList<int> GeometryParents;
+        readonly ReadOnlySpan<int3> Triangles;
+        readonly ReadOnlySpan<int> GeometryParents;
         readonly UnsafeParallelMultiHashMap<int, int> GeometryFaces;
 
-        public WedgeMatcher(NativeArray<int3> triangles, NativeList<int> geometryParents,
+        public WedgeMatcher(ReadOnlySpan<int3> triangles, ReadOnlySpan<int> geometryParents,
             UnsafeParallelMultiHashMap<int, int> geometryFaces)
         {
             Triangles = triangles;
@@ -18,7 +18,7 @@ namespace Meshia.MeshSimplification
             GeometryFaces = geometryFaces;
         }
 
-        internal static int3 GetGeometryTriangle(int3 wedges, NativeList<int> geometryParents) =>
+        internal static int3 GetGeometryTriangle(int3 wedges, ReadOnlySpan<int> geometryParents) =>
             new int3(geometryParents[wedges.x], geometryParents[wedges.y], geometryParents[wedges.z]);
 
         static int WedgeAt(int3 triangle, int3 geometry, int vertex) =>

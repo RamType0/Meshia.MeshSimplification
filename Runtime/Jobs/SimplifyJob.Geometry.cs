@@ -72,7 +72,7 @@ namespace Meshia.MeshSimplification
         }
 
         readonly int3 GeometryTriangle(int t) =>
-            WedgeMatcher.GetGeometryTriangle(Triangles[t], GeometryParents);
+            WedgeMatcher.GetGeometryTriangle(Triangles[t], GeometryParents.AsArray().AsReadOnlySpan());
 
         readonly void GeometryNeighbors(int a, NativeHashSet<int> neighbors)
         {
@@ -189,7 +189,7 @@ namespace Meshia.MeshSimplification
             using var faces = new UnsafeList<int>(16, Allocator.Temp);
             using var touched = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            var matches = new WedgeMatcher(Triangles, GeometryParents, GeometryFaces).FindMatches(vertexA, vertexB);
+            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces).FindMatches(vertexA, vertexB);
             var firstMatch = matches.First;
             var secondMatch = matches.Second;
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
