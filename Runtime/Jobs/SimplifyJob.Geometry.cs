@@ -87,8 +87,9 @@ namespace Meshia.MeshSimplification
 
         void QueueGeometryEdge(int vertexA, int vertexB)
         {
-            if (!GeometryFaces.ContainsKey(vertexA) || !GeometryFaces.ContainsKey(vertexB) ||
-                (GeometryLocked[vertexA] != 0 && GeometryLocked[vertexB] != 0)) return;
+            bool cannotCollapseEdge = !GeometryFaces.ContainsKey(vertexA) || !GeometryFaces.ContainsKey(vertexB) ||
+                (GeometryLocked[vertexA] != 0 && GeometryLocked[vertexB] != 0);
+            if (cannotCollapseEdge) return;
             if (GeometryLocked[vertexB] != 0) (vertexA, vertexB) = (vertexB, vertexA);
 
             var quadric = VertexErrorQuadrics[vertexA] + VertexErrorQuadrics[vertexB];
@@ -97,7 +98,8 @@ namespace Meshia.MeshSimplification
                 ? quadric.ComputeError(position)
                 : MergeFactory.SolveQuadric(quadric, position, VertexPositionBuffer[vertexB], out position);
             float cost = math.max(0f, error) + MergeFactory.ComputeBoneWeightCost(new int2(vertexA, vertexB));
-            if (!math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost)) return;
+            bool hasNonFiniteMergeData = !math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost);
+            if (hasNonFiniteMergeData) return;
             VertexMerges.Enqueue(new VertexMerge
             {
                 VertexAIndex = vertexA, VertexBIndex = vertexB,
@@ -113,10 +115,12 @@ namespace Meshia.MeshSimplification
             foreach (int t in GeometryFaces.GetValuesForKey(v))
             {
                 var g = GeometryTriangle(t);
-                if (g.x == g.y || g.y == g.z || g.z == g.x) return false;
+                bool hasRepeatedVertex = g.x == g.y || g.y == g.z || g.z == g.x;
+                if (hasRepeatedVertex) return false;
                 int i = g.x == v ? 0 : g.y == v ? 1 : 2;
-                if (!AddFanEdge(fan, g[(i + 1) % 3], 1) ||
-                    !AddFanEdge(fan, g[(i + 2) % 3], 2)) return false;
+                bool hasDuplicateFanDirection = !AddFanEdge(fan, g[(i + 1) % 3], 1) ||
+                    !AddFanEdge(fan, g[(i + 2) % 3], 2);
+                if (hasDuplicateFanDirection) return false;
             }
             return true;
         }
@@ -132,12 +136,14 @@ namespace Meshia.MeshSimplification
         readonly bool IsValidGeometryMerge(VertexMerge merge)
         {
             int a = merge.VertexAIndex, b = merge.VertexBIndex;
-            if (GeometryVersions[a] != merge.VertexAVersion ||
-                GeometryVersions[b] != merge.VertexBVersion || GeometryLocked[b] != 0) return false;
+            bool mergeIsStaleOrSourceIsLocked = GeometryVersions[a] != merge.VertexAVersion ||
+                GeometryVersions[b] != merge.VertexBVersion || GeometryLocked[b] != 0;
+            if (mergeIsStaleOrSourceIsLocked) return false;
             using var fanA = new NativeHashMap<int, int>(16, Allocator.Temp);
             using var fanB = new NativeHashMap<int, int>(16, Allocator.Temp);
-            if (!GeometryFaces.ContainsKey(a) || !GeometryFaces.ContainsKey(b) ||
-                !ReadGeometryFan(a, fanA) || !ReadGeometryFan(b, fanB)) return false;
+            bool hasInvalidEndpointFan = !GeometryFaces.ContainsKey(a) || !GeometryFaces.ContainsKey(b) ||
+                !ReadGeometryFan(a, fanA) || !ReadGeometryFan(b, fanB);
+            if (hasInvalidEndpointFan) return false;
             if (!fanA.TryGetValue(b, out int incidence)) return false;
             int boundaryA = 0, boundaryB = 0, common = 0;
             foreach (var entry in fanA)
@@ -147,8 +153,10 @@ namespace Meshia.MeshSimplification
             }
             foreach (var entry in fanB)
                 if (entry.Value != 3) boundaryB++;
-            if (incidence == 3 ? (common != 2 || (boundaryA != 0 && boundaryB != 0)) : common != 1)
-                return false;
+            bool isInteriorEdge = incidence == 3;
+            bool joinsBoundaryVerticesAcrossInterior = isInteriorEdge && boundaryA != 0 && boundaryB != 0;
+            bool hasUnexpectedSharedNeighborCount = common != (isInteriorEdge ? 2 : 1);
+            if (joinsBoundaryVerticesAcrossInterior || hasUnexpectedSharedNeighborCount) return false;
 
             // The full link condition also excludes a shared *edge* of the links
             // (e.g. collapsing an edge of a tetrahedron).
@@ -162,7 +170,8 @@ namespace Meshia.MeshSimplification
                 foreach (int other in GeometryFaces.GetValuesForKey(a))
                 {
                     var h = GeometryTriangle(other);
-                    if (math.any(h == x) && math.any(h == y)) return false;
+                    bool sharesLinkEdge = math.any(h == x) && math.any(h == y);
+                    if (sharesLinkEdge) return false;
                 }
             }
             return GeometryNormalsValid(a, b, merge.Position) &&
@@ -197,14 +206,17 @@ namespace Meshia.MeshSimplification
             var change = merge.Position != VertexPositionBuffer[vertexA];
             float lengthSquared = math.lengthsq(VertexPositionBuffer[vertexB] - VertexPositionBuffer[vertexA]);
             float lerpFactor = lengthSquared > 0f ? ComputeLerpFactor(vertexA, vertexB, merge.Position) : 0f;
-            if (GeometryLocked[vertexA] == 0 && (math.any(change) || lerpFactor != 0f))
+            bool canUpdateTargetAttributes = GeometryLocked[vertexA] == 0;
+            bool needsWedgeInterpolation = canUpdateTargetAttributes && (math.any(change) || lerpFactor != 0f);
+            if (needsWedgeInterpolation)
             {
                 if (firstMatch.x >= 0)
                     MergeVertexAttributeData(firstMatch.y, firstMatch.x, merge.Position, geometryOwnsDeformation: true);
                 if (secondMatch.x >= 0)
                     MergeVertexAttributeData(secondMatch.y, secondMatch.x, merge.Position, geometryOwnsDeformation: true);
             }
-            if (GeometryLocked[vertexA] == 0 && lerpFactor > 0f)
+            bool needsBoneWeightInterpolation = canUpdateTargetAttributes && lerpFactor > 0f;
+            if (needsBoneWeightInterpolation)
                 MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
 
             foreach (int triangle in faces)
