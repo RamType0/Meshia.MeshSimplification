@@ -81,16 +81,21 @@ namespace Meshia.MeshSimplification
                     var vertexB = GeometryParents[triangle[(corner + 1) % 3]];
                     var key = UndirectedEdgeKey(vertexA, vertexB);
                     incidence.TryGetValue(key, out var edge);
-                    if (edge.Count == 0)
+                    // The key ignores direction, so remember the first start vertex
+                    // to check whether the second face traverses the edge in reverse.
+                    // A split edge closes only with exactly two incidences, so any
+                    // further incidences only contribute to the count.
+                    switch (edge.Count)
                     {
-                        edge.FirstStart = vertexA;
+                        case 0:
+                            edge.FirstStart = vertexA;
+                            break;
+                        case 1:
+                            edge.OppositeWinding = edge.FirstStart != vertexA;
+                            break;
                     }
 
                     edge.Count++;
-                    if (edge.Count == 2)
-                    {
-                        edge.OppositeWinding = edge.FirstStart != vertexA;
-                    }
 
                     incidence[key] = edge;
                 }
