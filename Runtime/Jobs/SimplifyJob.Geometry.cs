@@ -112,8 +112,13 @@ namespace Meshia.MeshSimplification
         // Each neighbor must have one occurrence per direction at most.
         readonly bool ReadGeometryFan(int v, NativeHashMap<int, int> fan)
         {
+            using var seenRawFaces = new NativeHashSet<int3>(16, Allocator.Temp);
             foreach (int t in GeometryFaces.GetValuesForKey(v))
             {
+                var raw = Triangles[t];
+                var faceKey = raw.x <= raw.y && raw.x <= raw.z ? raw
+                    : raw.y <= raw.z ? raw.yzx : raw.zxy;
+                if (!seenRawFaces.Add(faceKey)) continue;
                 var g = GeometryTriangle(t);
                 bool hasRepeatedVertex = g.x == g.y || g.y == g.z || g.z == g.x;
                 if (hasRepeatedVertex) return false;

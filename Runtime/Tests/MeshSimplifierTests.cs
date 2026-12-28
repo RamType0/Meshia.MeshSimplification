@@ -13,6 +13,93 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierTests
     {
+        [TestCase(0, false, 5)]
+        [TestCase(1, false, 4)]
+        [TestCase(2, false, 4)]
+        [TestCase(3, true, 7)]
+        [TestCase(4, true, 6)]
+        [TestCase(5, true, 3)]
+        public void DuplicateFaceBoundaryProbe(int mode, bool expectedOpen, int expectedCount)
+        {
+            using var vertices = new NativeArray<float3>(new[]
+            {
+                float3.zero, new float3(1,0,0), new float3(0,1,0),
+                float3.zero, new float3(1,0,0), new float3(0,-1,0),
+                new float3(0,0,1),
+            }, Allocator.TempJob);
+            var a = new int3(0,1,2);
+            var b = new int3(4,3,5);
+            var list = new List<int3> { a };
+            if (mode != 5) list.Add(mode == 4 ? new int3(3,4,5) : b);
+            if (mode >= 1 && mode <= 3 || mode == 5) list.Add(a.yzx);
+            if (mode == 0) list.Add(new int3(2,1,6)); // unrelated attached face
+            if (mode == 2) list.Add(b.zxy);
+            if (mode == 3) list.Add(new int3(3,4,6)); // real third incident face
+            using var triangles = new NativeArray<int3>(list.ToArray(), Allocator.TempJob);
+            using var edges = new NativeHashSet<int2>(9, Allocator.TempJob);
+            new CollectEdgesJob { Triangles = triangles, Edges = edges }.Execute();
+            using var discarded = new NativeBitArray(7, Allocator.TempJob);
+            using var border = new NativeBitArray(0, Allocator.TempJob);
+            using var parents = new NativeList<int>(Allocator.TempJob);
+            using var open = new NativeHashSet<int2>(9, Allocator.TempJob);
+            using var indices = new NativeList<uint>(Allocator.TempJob);
+            using var weights = new NativeList<float>(Allocator.TempJob);
+            new BuildSeamGeometryJob
+            {
+                VertexPositionBuffer = vertices, VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights, VertexIsDiscardedBits = discarded,
+                VertexIsBorderEdgeBits = border, Triangles = triangles, Edges = edges,
+                GeometryParents = parents, OpenBoundaryEdges = open,
+            }.Schedule().Complete();
+
+            bool firstOpen = open.Contains(new int2(0,1));
+            bool secondOpen = open.Contains(mode >= 3 ? new int2(3,4) : new int2(4,3));
+            Debug.Log($"BOUNDARY mode={mode} first={firstOpen} second={secondOpen} count={open.Count}");
+            Assert.That(open.Contains(new int2(2,0)), Is.True, "Real opening must be retained");
+            Assert.That(firstOpen, Is.EqualTo(expectedOpen));
+            if (mode <= 2) Assert.That(secondOpen, Is.False);
+            Assert.That(open.Count, Is.EqualTo(expectedCount));
+        }
+
+        [Test]
+        public void BowTiePointContactProbe()
+        {
+            var source = new Mesh
+            {
+                vertices = new[]
+                {
+                    Vector3.zero, new Vector3(-0.01f, 0, 0), new Vector3(-1, 1, 0),
+                    Vector3.zero, new Vector3(10, -10, 0), new Vector3(10, 10, 0),
+                },
+                triangles = new[] { 0, 2, 1, 3, 4, 5 },
+                uv = new[] { Vector2.zero, Vector2.right, Vector2.up,
+                    new Vector2(2, 2), new Vector2(3, 2), new Vector2(2, 3) },
+            };
+            var destination = new Mesh();
+            try
+            {
+                var options = MeshSimplifierOptions.Default;
+                options.StitchSeamEdges = true;
+                var target = new MeshSimplificationTarget
+                {
+                    Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = 1,
+                };
+                MeshSimplifier.Simplify(source, target, options, destination);
+                var output = destination.triangles;
+                var positions = destination.vertices;
+                var uv = destination.uv;
+                Debug.Log($"BOWTIE faces={output.Length / 3}");
+                foreach (var index in output)
+                    Debug.Log($"BOWTIE corner {positions[index].ToString("F8")} uv={uv[index]}");
+                Assert.That(output.Length, Is.EqualTo(3));
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(destination);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void SharedSeamGeometryCanCollapseAgainWithoutAMatchingWedgeEdge(bool useBarycentric)
@@ -258,8 +345,8 @@ namespace Meshia.MeshSimplification.Tests
                 OpenBoundaryEdges = open,
             }.Execute();
 
-            Assert.That(parents[3], Is.EqualTo(pairedEdge ? 0 : 3));
-            Assert.That(parents[4], Is.EqualTo(pairedEdge ? 1 : 4));
+            Assert.That(parents[3], Is.EqualTo(skinning != 2 ? 0 : 3));
+            Assert.That(parents[4], Is.EqualTo(1));
             Assert.That(open.Count, Is.EqualTo(pairedEdge ? 4 : 6));
             Assert.That(open.Contains(new int2(0, 1)), Is.EqualTo(!pairedEdge));
             Assert.That(open.Contains(new int2(1, 2)), Is.True);
@@ -579,6 +666,7 @@ namespace Meshia.MeshSimplification.Tests
             };
             Mesh simplifiedMesh = new();
             await MeshSimplifier.SimplifyAsync(mesh, target, MeshSimplifierOptions.Default, simplifiedMesh);
+            Debug.Log($"DUPLICATE_FACES {type}: vertices {mesh.vertexCount}->{simplifiedMesh.vertexCount}; triangles {mesh.triangles.Length / 3}->{simplifiedMesh.triangles.Length / 3}");
             Assert.LessOrEqual(simplifiedMesh.vertexCount, mesh.vertexCount * 0.5f);
             Object.Destroy(mesh);
             Object.Destroy(simplifiedMesh);
