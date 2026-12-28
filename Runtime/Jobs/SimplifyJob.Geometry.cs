@@ -71,11 +71,8 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        readonly int3 GeometryTriangle(int t)
-        {
-            var w = Triangles[t];
-            return new int3(GeometryParents[w.x], GeometryParents[w.y], GeometryParents[w.z]);
-        }
+        readonly int3 GeometryTriangle(int t) =>
+            WedgeMatcher.GetGeometryTriangle(Triangles[t], GeometryParents);
 
         readonly void GeometryNeighbors(int a, NativeHashSet<int> neighbors)
         {
@@ -186,40 +183,15 @@ namespace Meshia.MeshSimplification
             return true;
         }
 
-        static int WedgeAt(int3 triangle, int3 geometry, int vertex) =>
-            triangle[geometry.x == vertex ? 0 : geometry.y == vertex ? 1 : 2];
-
-        // The validated edge has at most two incident faces. Keep only distinct,
-        // one-to-one matches (source, target), using -1 for an absent pair.
-        readonly void FindWedgeMatches(int vertexA, int vertexB, out int2 first, out int2 second)
-        {
-            first = second = new int2(-1);
-            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
-            {
-                var geometry = GeometryTriangle(triangle);
-                if (!math.any(geometry == vertexA)) continue;
-                var wedges = Triangles[triangle];
-                var pair = new int2(WedgeAt(wedges, geometry, vertexB), WedgeAt(wedges, geometry, vertexA));
-                if (first.x < 0)
-                {
-                    first = pair;
-                    continue;
-                }
-
-                var same = first == pair;
-                if (!math.any(same)) second = pair;
-                else if (!math.all(same)) first = new int2(-1);
-                break;
-            }
-        }
-
         void ApplyGeometryMerge(VertexMerge merge)
         {
             int vertexA = merge.VertexAIndex, vertexB = merge.VertexBIndex;
             using var faces = new UnsafeList<int>(16, Allocator.Temp);
             using var touched = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            FindWedgeMatches(vertexA, vertexB, out var firstMatch, out var secondMatch);
+            var matches = new WedgeMatcher(Triangles, GeometryParents, GeometryFaces).FindMatches(vertexA, vertexB);
+            var firstMatch = matches.First;
+            var secondMatch = matches.Second;
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
 
             var change = merge.Position != VertexPositionBuffer[vertexA];
@@ -252,8 +224,7 @@ namespace Meshia.MeshSimplification
                 }
                 int corner = geometry.x == vertexB ? 0 : geometry.y == vertexB ? 1 : 2;
                 int source = wedges[corner];
-                int target = source == firstMatch.x ? firstMatch.y : source == secondMatch.x ? secondMatch.y : -1;
-                if (target >= 0)
+                if (matches.TryGetTarget(source, out int target))
                 {
                     VertexContainingTriangles.Remove(source, triangle);
                     touched.Add(source);
