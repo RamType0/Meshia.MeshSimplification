@@ -16,95 +16,19 @@ namespace Meshia.MeshSimplification
         // A nonempty version buffer marks initialized geometry state for this load.
         readonly bool HasGeometryState => GeometryVersions.Length != 0;
 
-        readonly bool HasSharedGeometry()
-        {
-            for (int wedge = 0; wedge < GeometryParents.Length; ++wedge)
-                if (GeometryParents[wedge] != wedge) return true;
-            return false;
-        }
-
-        void InitializeGeometryState()
-        {
-            int count = GeometryParents.Length;
-            int faceCapacity = Triangles.Length * 3;
-            if (GeometryFaces.Capacity < faceCapacity) GeometryFaces.Capacity = faceCapacity;
-            GeometryVersions.Resize(count, NativeArrayOptions.ClearMemory);
-            GeometryLocked.Resize(count);
-            GeometryLocked.Clear();
-            BuildGeometry();
-            VertexMerges.Clear();
-            using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
-            for (int vertex = 0; vertex < count; vertex++)
-            {
-                if (GeometryParents[vertex] != vertex) continue;
-                GeometryNeighbors(vertex, neighbors);
-                foreach (int neighbor in neighbors)
-                    if (vertex < neighbor) QueueGeometryEdge(vertex, neighbor);
-            }
-        }
-
-        void BuildGeometry()
-        {
-            var factory = MergeFactory;
-            for (int wedge = 0; wedge < GeometryParents.Length; wedge++)
-            {
-                int vertex = GeometryParents[wedge];
-                while (vertex != GeometryParents[vertex]) vertex = GeometryParents[vertex];
-                GeometryParents[wedge] = vertex;
-                if (vertex != wedge)
-                {
-                    VertexErrorQuadrics[vertex] += VertexErrorQuadrics[wedge];
-                    VertexErrorQuadrics[wedge] = default;
-                }
-                if (factory.IsVertexPreserved(wedge))
-                    GeometryLocked.Set(vertex, true);
-            }
-            for (int triangle = 0; triangle < Triangles.Length; triangle++)
-            {
-                if (IsDiscardedTriangle(triangle)) continue;
-                var vertices = GeometryTriangle(triangle);
-                GeometryFaces.Add(vertices.x, triangle);
-                if (vertices.y != vertices.x) GeometryFaces.Add(vertices.y, triangle);
-                if (vertices.z != vertices.x && vertices.z != vertices.y) GeometryFaces.Add(vertices.z, triangle);
-            }
-        }
-
         readonly int3 GeometryTriangle(int t) =>
             WedgeMatcher.GetGeometryTriangle(Triangles[t], GeometryParents.AsArray().AsReadOnlySpan());
 
-        readonly void GeometryNeighbors(int a, NativeHashSet<int> neighbors)
+        readonly GeometryMergeQueue GeometryMergeQueue => new()
         {
-            neighbors.Clear();
-            foreach (int t in GeometryFaces.GetValuesForKey(a))
-            {
-                var g = GeometryTriangle(t);
-                for (int i = 0; i < 3; i++)
-                    if (g[i] != a) neighbors.Add(g[i]);
-            }
-        }
-
-        void QueueGeometryEdge(int vertexA, int vertexB)
-        {
-            bool cannotCollapseEdge = !GeometryFaces.ContainsKey(vertexA) || !GeometryFaces.ContainsKey(vertexB) ||
-                (GeometryLocked.IsSet(vertexA) && GeometryLocked.IsSet(vertexB));
-            if (cannotCollapseEdge) return;
-            if (GeometryLocked.IsSet(vertexB)) (vertexA, vertexB) = (vertexB, vertexA);
-
-            var quadric = VertexErrorQuadrics[vertexA] + VertexErrorQuadrics[vertexB];
-            var position = VertexPositionBuffer[vertexA];
-            float error = GeometryLocked.IsSet(vertexA)
-                ? quadric.ComputeError(position)
-                : MergeFactory.SolveQuadric(quadric, position, VertexPositionBuffer[vertexB], out position);
-            float cost = math.max(0f, error) + MergeFactory.ComputeBoneWeightCost(new int2(vertexA, vertexB));
-            bool hasNonFiniteMergeData = !math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost);
-            if (hasNonFiniteMergeData) return;
-            VertexMerges.Enqueue(new VertexMerge
-            {
-                VertexAIndex = vertexA, VertexBIndex = vertexB,
-                VertexAVersion = GeometryVersions[vertexA], VertexBVersion = GeometryVersions[vertexB],
-                Position = position, Cost = cost,
-            });
-        }
+            Triangles = Triangles,
+            GeometryParents = GeometryParents,
+            GeometryVersions = GeometryVersions,
+            GeometryLocked = GeometryLocked,
+            GeometryFaces = GeometryFaces,
+            VertexMerges = VertexMerges,
+            Factory = MergeFactory,
+        };
 
         // Build the directed incidence of the local fan around a geometry vertex.
         // Each neighbor must have one occurrence per direction at most.
@@ -278,8 +202,9 @@ namespace Meshia.MeshSimplification
             GeometryVersions[vertexA]++;
             GeometryVersions[vertexB]++;
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
-            GeometryNeighbors(vertexA, neighbors);
-            foreach (int neighbor in neighbors) QueueGeometryEdge(vertexA, neighbor);
+            var queue = GeometryMergeQueue;
+            queue.GetNeighbors(vertexA, neighbors);
+            foreach (int neighbor in neighbors) queue.Enqueue(vertexA, neighbor);
         }
 
         void CopyGeometryBoneWeights(int source, int wedge)

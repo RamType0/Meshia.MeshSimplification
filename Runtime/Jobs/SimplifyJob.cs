@@ -79,8 +79,6 @@ namespace Meshia.MeshSimplification
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
             TriangleCount = DiscardedTriangle.Length - DiscardedTriangle.CountBits(0, DiscardedTriangle.Length);
-            bool needsGeometryInitialization = Options.StitchSeamEdges && !HasGeometryState && HasSharedGeometry();
-            if (needsGeometryInitialization) InitializeGeometryState();
             Simplify();
         }
 

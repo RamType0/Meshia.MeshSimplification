@@ -9,10 +9,17 @@ namespace Meshia.MeshSimplification
     {
         [ReadOnly]
         public NativeHashSet<int2> DirectedEdges;
+        [ReadOnly] public NativeList<int> GeometryParents;
+        public bool StitchSeamEdges;
+        public NativeReference<bool> UsesSharedGeometry;
         public NativeList<int2> UndirectedEdges;
 
         public void Execute()
         {
+            bool usesSharedGeometry = StitchSeamEdges && HasSharedGeometry();
+            UsesSharedGeometry.Value = usesSharedGeometry;
+            if (usesSharedGeometry) return;
+
             UndirectedEdges.Capacity = DirectedEdges.Count;
 
             // Emit both windings as one pair, with the lower index first.
@@ -23,6 +30,13 @@ namespace Meshia.MeshSimplification
                 else if (!DirectedEdges.Contains(pair.yx))
                     UndirectedEdges.AddNoResize(pair.yx);
             }
+        }
+
+        readonly bool HasSharedGeometry()
+        {
+            for (int wedge = 0; wedge < GeometryParents.Length; ++wedge)
+                if (GeometryParents[wedge] != wedge) return true;
+            return false;
         }
     }
 }

@@ -13,6 +13,36 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierTests
     {
+        [TestCase(true, true, 0)]
+        [TestCase(true, false, 1)]
+        [TestCase(false, true, 1)]
+        public void OnlySharedGeometrySkipsOrdinaryEdgeCollection(bool stitchSeamEdges, bool hasSharedGeometry, int expectedEdgeCount)
+        {
+            using var directedEdges = new NativeHashSet<int2>(2, Allocator.TempJob);
+            directedEdges.Add(new int2(0, 1));
+            directedEdges.Add(new int2(1, 0));
+            using var geometryParents = new NativeList<int>(3, Allocator.TempJob);
+            geometryParents.Add(0);
+            geometryParents.Add(1);
+            geometryParents.Add(hasSharedGeometry ? 0 : 2);
+            using var usesSharedGeometry = new NativeReference<bool>(Allocator.TempJob);
+            using var undirectedEdges = new NativeList<int2>(Allocator.TempJob);
+
+            new CollectUndirectedEdgesJob
+            {
+                DirectedEdges = directedEdges,
+                GeometryParents = geometryParents,
+                StitchSeamEdges = stitchSeamEdges,
+                UsesSharedGeometry = usesSharedGeometry,
+                UndirectedEdges = undirectedEdges,
+            }.Schedule().Complete();
+
+            Assert.That(usesSharedGeometry.Value, Is.EqualTo(stitchSeamEdges && hasSharedGeometry));
+            Assert.That(undirectedEdges.Length, Is.EqualTo(expectedEdgeCount));
+            if (expectedEdgeCount != 0)
+                Assert.That(undirectedEdges[0], Is.EqualTo(new int2(0, 1)));
+        }
+
         [TestCase(0, false, 5)]
         [TestCase(1, false, 4)]
         [TestCase(2, false, 4)]

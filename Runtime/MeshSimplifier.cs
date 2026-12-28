@@ -471,12 +471,6 @@ namespace Meshia.MeshSimplification
         public JobHandle ScheduleLoadMeshData(Mesh.MeshData meshData, MeshSimplifierOptions options, NativeBitArray preserveBorderEdgesBoneIndices, JobHandle dependency = default)
         {
             Options = options;
-            var resetGeometryState = new ResetGeometryStateJob
-            {
-                GeometryVersions = GeometryVersions,
-                GeometryLocked = GeometryLocked,
-                GeometryFaces = GeometryFaces,
-            }.Schedule(dependency);
             var constructVertexPositionBuffer = ScheduleCopyVertexPositionBuffer(meshData, dependency);
             var constructVertexNormalBuffer = ScheduleCopyVertexAttributeBufferAsFloat4(meshData, VertexAttribute.Normal, dependency);
             var constructVertexTangentBuffer = ScheduleCopyVertexAttributeBufferAsFloat4(meshData, VertexAttribute.Tangent, dependency);
@@ -502,13 +496,6 @@ namespace Meshia.MeshSimplification
             var constructEdges = ScheduleConstructEdges(out var edges, Triangles, constructTriangles, Allocator);
 
             var constructVertexIsDiscardedBits = ScheduleInitializeVertexIsDiscardedBits(meshData, dependency, constructVertexContainingTrianglesAndTriangleDiscardedBits);
-            NativeList<int2> undirectedEdges = new(Allocator);
-            var collectUndirectedEdges = new CollectUndirectedEdgesJob
-            {
-                DirectedEdges = edges,
-                UndirectedEdges = undirectedEdges,
-            }.Schedule(constructEdges);
-
             NativeList<ErrorQuadric> triangleErrorQuadrics = new(Allocator);
             var constructTriangleNormalsAndErrorQuadrics = ScheduleInitializeTriangleNormalsAndTriangleErrorQuadrics(meshData, triangleErrorQuadrics, dependency, constructVertexPositionBuffer, constructTriangles);
 
@@ -524,6 +511,17 @@ namespace Meshia.MeshSimplification
                 dependency, constructEdges, constructVertexPositionBuffer, constructVertexIsDiscardedBits,
                 constructVertexBlendWeightBuffer);
 
+            NativeList<int2> undirectedEdges = new(Allocator);
+            NativeReference<bool> usesSharedGeometry = new(Allocator, NativeArrayOptions.UninitializedMemory);
+            var collectUndirectedEdges = new CollectUndirectedEdgesJob
+            {
+                DirectedEdges = edges,
+                GeometryParents = GeometryParents,
+                StitchSeamEdges = options.StitchSeamEdges,
+                UsesSharedGeometry = usesSharedGeometry,
+                UndirectedEdges = undirectedEdges,
+            }.Schedule(options.StitchSeamEdges ? classifyBoundaries : constructEdges);
+
             var constructVertexErrorQuadrics = ScheduleInitializeVertexErrorQuadrics(meshData, openBoundaryEdges, triangleErrorQuadrics, preserveBorderEdgesBoneIndices, dependency, constructVertexPositionBuffer, constructVertexBlendIndicesBuffer, constructVertexBlendWeightBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits, classifyBoundaries, constructTriangleNormalsAndErrorQuadrics);
 
             openBoundaryEdges.Dispose(constructVertexErrorQuadrics);
@@ -534,6 +532,26 @@ namespace Meshia.MeshSimplification
             var constructVertexMerges = ScheduleInitializeVertexMerges(undirectedEdges, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, classifyBoundaries, collectUndirectedEdges);
 
             undirectedEdges.Dispose(constructVertexMerges);
+
+            var initializeGeometryState = new InitializeGeometryStateJob
+            {
+                UsesSharedGeometry = usesSharedGeometry,
+                GeometryParents = GeometryParents,
+                GeometryVersions = GeometryVersions,
+                GeometryLocked = GeometryLocked,
+                GeometryFaces = GeometryFaces,
+                Triangles = Triangles.AsDeferredJobArray(),
+                DiscardedTriangle = TriangleIsDiscardedBits,
+                VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
+                VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
+                VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
+                VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
+                PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
+                VertexMerges = VertexMerges,
+                Options = options,
+            }.Schedule(constructVertexMerges);
+            usesSharedGeometry.Dispose(initializeGeometryState);
 
             return stackalloc[]
             {
@@ -561,7 +579,6 @@ namespace Meshia.MeshSimplification
                 collectVertexContainingSubMeshIndices,
 
                 initializeVertexVersions,
-                resetGeometryState,
 
                 constructVertexErrorQuadrics,
 
@@ -573,7 +590,7 @@ namespace Meshia.MeshSimplification
                 constructVertexIsDiscardedBits,
                 classifyBoundaries,
 
-                constructVertexMerges,
+                initializeGeometryState,
 
             }.CombineDependencies();
 
@@ -778,21 +795,6 @@ namespace Meshia.MeshSimplification
             VertexMerges.Dispose();
         }
 
-
-        [Unity.Burst.BurstCompile]
-        struct ResetGeometryStateJob : IJob
-        {
-            public NativeList<int> GeometryVersions;
-            public NativeBitArray GeometryLocked;
-            public NativeParallelMultiHashMap<int, int> GeometryFaces;
-
-            public void Execute()
-            {
-                GeometryVersions.Clear();
-                GeometryLocked.Resize(0);
-                GeometryFaces.Clear();
-            }
-        }
 
         JobHandle ScheduleCopyVertexPositionBuffer(Mesh.MeshData meshData, JobHandle meshDependency)
         {
