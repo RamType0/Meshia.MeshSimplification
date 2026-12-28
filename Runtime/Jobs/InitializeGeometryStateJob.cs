@@ -9,6 +9,7 @@ namespace Meshia.MeshSimplification
     struct InitializeGeometryStateJob : IJob
     {
         [ReadOnly] public NativeArray<int3> Triangles;
+        [ReadOnly] public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeList<int> GeometryParents;
         public NativeList<int> GeometryVersions;
         public NativeBitArray GeometryLocked;
@@ -54,6 +55,7 @@ namespace Meshia.MeshSimplification
             var queue = new GeometryMergeQueue
             {
                 Triangles = Triangles,
+                VertexContainingTriangles = VertexContainingTriangles,
                 GeometryParents = GeometryParents,
                 GeometryVersions = GeometryVersions,
                 GeometryLocked = GeometryLocked,
@@ -101,6 +103,7 @@ namespace Meshia.MeshSimplification
     struct GeometryMergeQueue
     {
         public NativeArray<int3> Triangles;
+        public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeList<int> GeometryParents;
         public NativeList<int> GeometryVersions;
         public NativeBitArray GeometryLocked;
@@ -120,6 +123,52 @@ namespace Meshia.MeshSimplification
                 for (int i = 0; i < 3; i++)
                     if (g[i] != a) neighbors.Add(g[i]);
             }
+        }
+
+        internal readonly int CountRemovedVertices(int vertexA, int vertexB)
+        {
+            var matcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
+                GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
+            var matches = matcher.FindMatches(vertexA, vertexB);
+            int count = 0;
+            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
+            {
+                if (!math.any(GeometryTriangle(triangle) == vertexA)) continue;
+                var wedges = Triangles[triangle];
+                for (int i = 0; i < 3; i++)
+                {
+                    int wedge = wedges[i];
+                    // Count each wedge once, even when several faces share it.
+                    bool alreadyVisitedCorner = (i > 0 && wedge == wedges.x) || (i > 1 && wedge == wedges.y);
+                    if (alreadyVisitedCorner) continue;
+                    if (!LosesAllFaces(wedge, triangle, vertexA, vertexB, matches)) continue;
+
+                    // A matched target can gain faces from its source.
+                    bool gainsFaces = (matches.First.y == wedge && HasSurvivingSourceFace(matches.First.x, vertexA)) ||
+                        (matches.Second.y == wedge && HasSurvivingSourceFace(matches.Second.x, vertexA));
+                    if (!gainsFaces) count++;
+                }
+            }
+            return count;
+        }
+
+        readonly bool LosesAllFaces(int wedge, int triangle, int vertexA, int vertexB, WedgeMatches matches)
+        {
+            bool isRemapped = matches.TryGetTarget(wedge, out _);
+            foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
+            {
+                var geometry = GeometryTriangle(face);
+                bool isRemovedFace = math.any(geometry == vertexA) && math.any(geometry == vertexB);
+                if (isRemovedFace ? face < triangle : !isRemapped) return false;
+            }
+            return true;
+        }
+
+        readonly bool HasSurvivingSourceFace(int source, int vertexA)
+        {
+            foreach (int face in VertexContainingTriangles.GetValuesForKey(source))
+                if (!math.any(GeometryTriangle(face) == vertexA)) return true;
+            return false;
         }
 
         public void Enqueue(int vertexA, int vertexB)
@@ -142,6 +191,7 @@ namespace Meshia.MeshSimplification
                 VertexAIndex = vertexA, VertexBIndex = vertexB,
                 VertexAVersion = GeometryVersions[vertexA], VertexBVersion = GeometryVersions[vertexB],
                 Position = position, Cost = cost,
+                RemovedVertexCount = CountRemovedVertices(vertexA, vertexB),
             });
         }
     }

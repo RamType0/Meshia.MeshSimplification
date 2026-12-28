@@ -22,6 +22,7 @@ namespace Meshia.MeshSimplification
         readonly GeometryMergeQueue GeometryMergeQueue => new()
         {
             Triangles = Triangles,
+            VertexContainingTriangles = VertexContainingTriangles,
             GeometryParents = GeometryParents,
             GeometryVersions = GeometryVersions,
             GeometryLocked = GeometryLocked,
@@ -199,12 +200,43 @@ namespace Meshia.MeshSimplification
             GeometryFaces.Remove(vertexB);
             VertexErrorQuadrics[vertexA] += VertexErrorQuadrics[vertexB];
             VertexErrorQuadrics[vertexB] = default;
-            GeometryVersions[vertexA]++;
             GeometryVersions[vertexB]++;
+            RefreshGeometryCandidates(vertexA, touched);
+        }
+
+        void RefreshGeometryCandidates(int vertexA, NativeHashSet<int> touched)
+        {
+            using var dirty = new NativeHashSet<int>(16, Allocator.Temp);
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
             var queue = GeometryMergeQueue;
-            queue.GetNeighbors(vertexA, neighbors);
-            foreach (int neighbor in neighbors) queue.Enqueue(vertexA, neighbor);
+            dirty.Add(vertexA);
+            // A changed wedge can affect the cost per vertex of any edge in its faces.
+            AddGeometryFaceVertices(vertexA, dirty);
+            foreach (int wedge in touched)
+                AddGeometryFaceVertices(GeometryParents[wedge], dirty);
+
+            foreach (int vertex in dirty) GeometryVersions[vertex]++;
+            foreach (int vertex in dirty)
+            {
+                queue.GetNeighbors(vertex, neighbors);
+                foreach (int neighbor in neighbors)
+                {
+                    if (neighbor == vertexA) continue; // Enqueue from the surviving endpoint.
+                    if (vertex != vertexA && neighbor < vertex && dirty.Contains(neighbor)) continue;
+                    queue.Enqueue(vertex, neighbor);
+                }
+            }
+        }
+
+        readonly void AddGeometryFaceVertices(int vertex, NativeHashSet<int> vertices)
+        {
+            foreach (int face in GeometryFaces.GetValuesForKey(vertex))
+            {
+                var geometry = GeometryTriangle(face);
+                vertices.Add(geometry.x);
+                vertices.Add(geometry.y);
+                vertices.Add(geometry.z);
+            }
         }
 
         void CopyGeometryBoneWeights(int source, int wedge)

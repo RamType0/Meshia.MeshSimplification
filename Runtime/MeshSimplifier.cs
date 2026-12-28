@@ -542,6 +542,7 @@ namespace Meshia.MeshSimplification
                 GeometryFaces = GeometryFaces,
                 Triangles = Triangles.AsDeferredJobArray(),
                 DiscardedTriangle = TriangleIsDiscardedBits,
+                VertexContainingTriangles = VertexContainingTriangles,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
@@ -550,7 +551,7 @@ namespace Meshia.MeshSimplification
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 VertexMerges = VertexMerges,
                 Options = options,
-            }.Schedule(constructVertexMerges);
+            }.Schedule(JobHandle.CombineDependencies(constructVertexMerges, constructVertexContainingTrianglesAndTriangleDiscardedBits));
             usesSharedGeometry.Dispose(initializeGeometryState);
 
             return stackalloc[]

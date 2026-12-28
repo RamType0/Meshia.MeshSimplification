@@ -151,6 +151,12 @@ namespace Meshia.MeshSimplification
                             maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
                         }
 
+                        if (HasGeometryState)
+                        {
+                            SimplifyGeometryToError(maxTotalError);
+                            break;
+                        }
+
                         var totalError = 0f;
 
                         while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
@@ -164,6 +170,31 @@ namespace Meshia.MeshSimplification
                         }
                     }
                     break;
+            }
+        }
+
+        void SimplifyGeometryToError(float maxTotalError)
+        {
+            float totalError = 0f;
+            using var deferred = new UnsafeList<VertexMerge>(16, Allocator.Temp);
+            while (totalError < maxTotalError && VertexMerges.TryDequeue(out var merge))
+            {
+                if (!IsValidGeometryMerge(merge)) continue;
+                // Queue order uses error per vertex, not total error.
+                if (!(totalError + merge.Cost < maxTotalError))
+                {
+                    deferred.Add(merge);
+                    continue;
+                }
+                ApplyGeometryMerge(merge);
+                totalError += merge.Cost;
+            }
+            for (int i = 0; i < deferred.Length; i++)
+            {
+                var merge = deferred[i];
+                bool isCurrent = GeometryVersions[merge.VertexAIndex] == merge.VertexAVersion &&
+                    GeometryVersions[merge.VertexBIndex] == merge.VertexBVersion;
+                if (isCurrent) VertexMerges.Enqueue(merge);
             }
         }
 

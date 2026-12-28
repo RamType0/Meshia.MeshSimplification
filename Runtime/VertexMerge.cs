@@ -8,10 +8,13 @@ namespace Meshia.MeshSimplification
         public int VertexAVersion, VertexBVersion;
         public float3 Position;
         public float Cost;
+        public int RemovedVertexCount;
+
+        readonly float Priority => Cost / math.max(1, RemovedVertexCount);
 
         public int CompareTo(VertexMerge other)
         {
-            return Cost.CompareTo(other.Cost);
+            return Priority.CompareTo(other.Priority);
         }
     }
 }
