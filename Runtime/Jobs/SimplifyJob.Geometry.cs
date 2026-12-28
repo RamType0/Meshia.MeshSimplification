@@ -186,6 +186,16 @@ namespace Meshia.MeshSimplification
                     survivors.Add(wedge);
                 }
             }
+            if (Options.UseBarycentricCoordinateInterpolation)
+            {
+                // Use surviving faces before moving any of their vertices.
+                foreach (int wedge in survivors)
+                {
+                    bool isMatchedTarget = wedge == firstMatch.y || wedge == secondMatch.y;
+                    if (!isMatchedTarget)
+                        ExtrapolateWedgeAttributes(wedge, merge.Position);
+                }
+            }
             foreach (int wedge in survivors)
             {
                 GeometryParents[wedge] = vertexA;
@@ -202,6 +212,58 @@ namespace Meshia.MeshSimplification
             VertexErrorQuadrics[vertexB] = default;
             GeometryVersions[vertexB]++;
             RefreshGeometryCandidates(vertexA, touched);
+        }
+
+        void ExtrapolateWedgeAttributes(int wedge, float3 position)
+        {
+            var origin = VertexPositionBuffer[wedge];
+            var displacement = position - origin;
+            if (!math.any(displacement != 0f)) return;
+
+            int bestFace = -1;
+            float bestScore = float.PositiveInfinity;
+            float3 bestWeights = default;
+            foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
+            {
+                var triangle = Triangles[face];
+                int corner = triangle.x == wedge ? 0 : triangle.y == wedge ? 1 : 2;
+                int next = (corner + 1) % 3, last = (corner + 2) % 3;
+                var edge1 = VertexPositionBuffer[triangle[next]] - origin;
+                var edge2 = VertexPositionBuffer[triangle[last]] - origin;
+                if (!TryGetWedgeExtrapolation(edge1, edge2, displacement, out float score, out float2 weights))
+                    continue;
+                bool isBetterFace = score < bestScore || (score == bestScore && face < bestFace);
+                if (!isBetterFace) continue;
+
+                bestFace = face;
+                bestScore = score;
+                bestWeights[corner] = 1f - weights.x - weights.y;
+                bestWeights[next] = weights.x;
+                bestWeights[last] = weights.y;
+            }
+            if (bestFace >= 0)
+                MergeTriangleAttributes(Triangles[bestFace], wedge, bestWeights);
+        }
+
+        internal static bool TryGetWedgeExtrapolation(float3 edge1, float3 edge2, float3 displacement,
+            out float score, out float2 weights)
+        {
+            score = default;
+            weights = default;
+            var normal = math.cross(edge1, edge2);
+            float areaSquared = math.lengthsq(normal);
+            float maxEdgeSquared = math.max(math.lengthsq(edge1),
+                math.max(math.lengthsq(edge2), math.lengthsq(edge2 - edge1)));
+            // Skip degenerate and nearly flat triangles.
+            if (!(areaSquared > 1e-12f * maxEdgeSquared * maxEdgeSquared)) return false;
+
+            // A smaller normal component means the move is more parallel to this face.
+            score = math.abs(math.dot(displacement, normal)) * math.rsqrt(areaSquared);
+            // These weights also work outside the triangle. Do not clamp them.
+            weights = new float2(math.dot(math.cross(displacement, edge2), normal),
+                math.dot(math.cross(edge1, displacement), normal)) / areaSquared;
+            return math.isfinite(score) && math.all(math.isfinite(weights)) &&
+                math.isfinite(1f - weights.x - weights.y);
         }
 
         void RefreshGeometryCandidates(int vertexA, NativeHashSet<int> touched)

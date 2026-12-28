@@ -173,6 +173,24 @@ namespace Meshia.MeshSimplification.Tests
             }
         }
 
+        [Test]
+        public void UnmatchedWedgeExtrapolatesOutsideItsFace()
+        {
+            var displacement = new float3(-2f, 0.5f, 0.25f);
+            Assert.That(SimplifyJob.TryGetWedgeExtrapolation(
+                new float3(1, 0, 0), new float3(0, 1, 0), displacement,
+                out float score, out float2 weights), Is.True);
+            Assert.That(score, Is.EqualTo(0.25f));
+            Assert.That(weights, Is.EqualTo(new float2(-2f, 0.5f)));
+            Assert.That(SimplifyJob.TryGetWedgeExtrapolation(
+                new float3(1, 0, 0), new float3(0, 0, 1), displacement,
+                out float tiltedScore, out _), Is.True);
+            Assert.That(tiltedScore, Is.GreaterThan(score));
+            Assert.That(SimplifyJob.TryGetWedgeExtrapolation(
+                new float3(1, 0, 0), new float3(2, 0, 0), displacement,
+                out _, out _), Is.False);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void SharedSeamGeometryCanCollapseAgainWithoutAMatchingWedgeEdge(bool useBarycentric)
