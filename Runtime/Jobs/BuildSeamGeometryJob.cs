@@ -103,12 +103,20 @@ namespace Meshia.MeshSimplification
 
             foreach (var edge in Edges)
             {
-                if (Edges.Contains(edge.yx)) continue;
-                int a = GeometryParents[edge.x], b = GeometryParents[edge.y];
-                bool closesSplitEdge = a != b &&
-                    incidence.TryGetValue(UndirectedEdgeKey(a, b), out var faces) &&
+                if (Edges.Contains(edge.yx))
+                {
+                    continue;
+                }
+
+                var vertexA = GeometryParents[edge.x];
+                var vertexB = GeometryParents[edge.y];
+                bool closesSplitEdge = vertexA != vertexB &&
+                    incidence.TryGetValue(UndirectedEdgeKey(vertexA, vertexB), out var faces) &&
                     faces.Count == 2 && faces.OppositeWinding;
-                if (!closesSplitEdge) MarkOpenEdge(edge);
+                if (!closesSplitEdge)
+                {
+                    MarkOpenEdge(edge);
+                }
             }
         }
 
