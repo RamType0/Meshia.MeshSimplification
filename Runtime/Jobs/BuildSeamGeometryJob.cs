@@ -81,17 +81,18 @@ namespace Meshia.MeshSimplification
                     var vertexB = GeometryParents[triangle[(corner + 1) % 3]];
                     var key = UndirectedEdgeKey(vertexA, vertexB);
                     incidence.TryGetValue(key, out var edge);
-                    // The key ignores direction, so remember the first start vertex
-                    // to check whether the second face traverses the edge in reverse.
-                    // A split edge closes only with exactly two incidences, so any
-                    // further incidences only contribute to the count.
                     switch (edge.Count)
                     {
                         case 0:
+                            // First face: save the edge's start vertex.
                             edge.FirstStart = vertexA;
                             break;
                         case 1:
+                            // Second face: check if its edge points the other way.
                             edge.OppositeWinding = edge.FirstStart != vertexA;
+                            break;
+                        default:
+                            // Third face or later: count it only.
                             break;
                     }
 
@@ -110,6 +111,7 @@ namespace Meshia.MeshSimplification
 
                 var vertexA = GeometryParents[edge.x];
                 var vertexB = GeometryParents[edge.y];
+                // A closed split edge needs exactly two faces with opposite edge directions.
                 bool closesSplitEdge = vertexA != vertexB &&
                     incidence.TryGetValue(UndirectedEdgeKey(vertexA, vertexB), out var faces) &&
                     faces.Count == 2 && faces.OppositeWinding;
