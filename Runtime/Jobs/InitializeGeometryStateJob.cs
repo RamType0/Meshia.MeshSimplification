@@ -127,7 +127,7 @@ namespace Meshia.MeshSimplification
         {
             var matcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
                 GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
-            var matches = matcher.FindWedgeReplacements(vertexA, vertexB);
+            var matches = matcher.FindWedgeReplacements(survivingGeometryVertex: vertexA, absorbedGeometryVertex: vertexB);
             int count = 0;
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
             {
@@ -158,7 +158,7 @@ namespace Meshia.MeshSimplification
 
         readonly bool LosesAllFaces(int wedge, int triangle, int vertexA, int vertexB, WedgeMatches matches)
         {
-            bool isRemapped = matches.TryGetTarget(wedge, out _);
+            bool isRemapped = matches.TryGetReplacement(wedge, out _);
             foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
             {
                 var geometry = GeometryTriangle(face);

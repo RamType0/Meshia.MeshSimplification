@@ -126,7 +126,8 @@ namespace Meshia.MeshSimplification
             using var faces = new UnsafeList<int>(16, Allocator.Temp);
             using var touched = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly()).FindWedgeReplacements(vertexA, vertexB);
+            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly())
+                .FindWedgeReplacements(survivingGeometryVertex: vertexA, absorbedGeometryVertex: vertexB);
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
 
             var change = merge.Position != VertexPositionBuffer[vertexA];
@@ -162,13 +163,13 @@ namespace Meshia.MeshSimplification
                     continue;
                 }
                 int corner = geometry.x == vertexB ? 0 : geometry.y == vertexB ? 1 : 2;
-                int source = wedges[corner];
-                if (matches.TryGetTarget(source, out int target))
+                int replacedWedge = wedges[corner];
+                if (matches.TryGetReplacement(replacedWedge, out int replacementWedge))
                 {
-                    VertexContainingTriangles.Remove(source, triangle);
-                    touched.Add(source);
-                    wedges[corner] = target;
-                    VertexContainingTriangles.Add(target, triangle);
+                    VertexContainingTriangles.Remove(replacedWedge, triangle);
+                    touched.Add(replacedWedge);
+                    wedges[corner] = replacementWedge;
+                    VertexContainingTriangles.Add(replacementWedge, triangle);
                     Triangles[triangle] = wedges;
                 }
                 GeometryFaces.Add(vertexA, triangle);
@@ -188,8 +189,7 @@ namespace Meshia.MeshSimplification
             // Use surviving faces before moving any of their vertices.
             foreach (int wedge in survivors)
             {
-                bool isMatchedTarget = wedge == firstMatch.y || wedge == secondMatch.y;
-                if (isMatchedTarget) continue;
+                if (matches.IsReplacementWedge(wedge)) continue;
 
                 if (Options.UseBarycentricCoordinateInterpolation)
                     ExtrapolateWedgeAttributes(wedge, merge.Position);
