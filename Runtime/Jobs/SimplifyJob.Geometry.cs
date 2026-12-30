@@ -13,12 +13,16 @@ namespace Meshia.MeshSimplification
         public NativeBitArray GeometryLocked;
         public NativeParallelMultiHashMap<int, int> GeometryFaces;
 
-        // A nonempty version buffer marks initialized geometry state for this load.
+        /// <summary>Whether geometry state has been initialized for this load.</summary>
         readonly bool HasGeometryState => GeometryVersions.Length != 0;
 
-        readonly int3 GeometryTriangle(int t) =>
-            WedgeMatcher.GetGeometryTriangle(Triangles[t], GeometryParents.AsArray().AsReadOnlySpan());
+        /// <summary>
+        /// Maps the three wedge indices of a face to shared geometry vertex indices.
+        /// </summary>
+        readonly int3 GeometryTriangle(int triangleIndex) =>
+            WedgeMatcher.GetGeometryTriangle(Triangles[triangleIndex], GeometryParents.AsArray().AsReadOnlySpan());
 
+        /// <summary>Creates a queue view over the current simplification state.</summary>
         readonly GeometryMergeQueue GeometryMergeQueue => new()
         {
             Triangles = Triangles,
@@ -31,334 +35,398 @@ namespace Meshia.MeshSimplification
             Factory = MergeFactory,
         };
 
-        // Build the directed incidence of the local fan around a geometry vertex.
-        // Each neighbor must have one occurrence per direction at most.
-        readonly bool ReadGeometryFan(int v, NativeHashMap<int, int> fan)
+        /// <summary>
+        /// Collects directed edge incidences around a shared vertex. Returns false for a degenerate
+        /// face or repeated incidence in the same direction.
+        /// </summary>
+        readonly bool ReadGeometryFan(int geometryVertex, NativeHashMap<int, int> neighborIncidences)
         {
-            using var seenRawFaces = new NativeHashSet<int3>(16, Allocator.Temp);
-            foreach (int t in GeometryFaces.GetValuesForKey(v))
+            using var seenWedgeTriangles = new NativeHashSet<int3>(16, Allocator.Temp);
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(geometryVertex))
             {
-                var raw = Triangles[t];
-                var faceKey = raw.x <= raw.y && raw.x <= raw.z ? raw
-                    : raw.y <= raw.z ? raw.yzx : raw.zxy;
-                if (!seenRawFaces.Add(faceKey)) continue;
-                var g = GeometryTriangle(t);
-                bool hasRepeatedVertex = g.x == g.y || g.y == g.z || g.z == g.x;
+                var wedgeTriangle = Triangles[triangleIndex];
+                // Rotate the corners to detect duplicates without reversing winding.
+                var orientedFaceKey = wedgeTriangle.x <= wedgeTriangle.y &&
+                    wedgeTriangle.x <= wedgeTriangle.z ? wedgeTriangle
+                    : wedgeTriangle.y <= wedgeTriangle.z ? wedgeTriangle.yzx : wedgeTriangle.zxy;
+                if (!seenWedgeTriangles.Add(orientedFaceKey)) continue;
+                var geometryTriangle = GeometryTriangle(triangleIndex);
+                bool hasRepeatedVertex = geometryTriangle.x == geometryTriangle.y ||
+                    geometryTriangle.y == geometryTriangle.z || geometryTriangle.z == geometryTriangle.x;
                 if (hasRepeatedVertex) return false;
-                int i = g.x == v ? 0 : g.y == v ? 1 : 2;
-                bool hasDuplicateFanDirection = !AddFanEdge(fan, g[(i + 1) % 3], 1) ||
-                    !AddFanEdge(fan, g[(i + 2) % 3], 2);
+                int centerCornerIndex = geometryTriangle.x == geometryVertex ? 0 : geometryTriangle.y == geometryVertex ? 1 : 2;
+                bool hasDuplicateFanDirection = !AddFanEdge(neighborIncidences, geometryTriangle[(centerCornerIndex + 1) % 3], 1) ||
+                    !AddFanEdge(neighborIncidences, geometryTriangle[(centerCornerIndex + 2) % 3], 2);
                 if (hasDuplicateFanDirection) return false;
             }
             return true;
         }
 
-        static bool AddFanEdge(NativeHashMap<int, int> fan, int neighbor, int direction)
+        /// <summary>
+        /// Records one direction of an edge in the fan. Returns false if that direction is already
+        /// present.
+        /// </summary>
+        static bool AddFanEdge(NativeHashMap<int, int> neighborIncidences, int neighborGeometryVertex, int directionMask)
         {
-            fan.TryGetValue(neighbor, out int incidence);
-            if ((incidence & direction) != 0) return false;
-            fan[neighbor] = incidence | direction;
+            neighborIncidences.TryGetValue(neighborGeometryVertex, out int recordedDirections);
+            if ((recordedDirections & directionMask) != 0) return false;
+            neighborIncidences[neighborGeometryVertex] = recordedDirections | directionMask;
             return true;
         }
 
+        /// <summary>
+        /// Checks candidate freshness, the topology of the collapsed edge, and the normals of faces
+        /// that will survive.
+        /// </summary>
         readonly bool IsValidGeometryMerge(VertexMerge merge)
         {
-            int a = merge.VertexAIndex, b = merge.VertexBIndex;
-            bool mergeIsStaleOrSourceIsLocked = GeometryVersions[a] != merge.VertexAVersion ||
-                GeometryVersions[b] != merge.VertexBVersion || GeometryLocked.IsSet(b);
-            if (mergeIsStaleOrSourceIsLocked) return false;
-            using var fanA = new NativeHashMap<int, int>(16, Allocator.Temp);
-            using var fanB = new NativeHashMap<int, int>(16, Allocator.Temp);
-            bool hasInvalidEndpointFan = !GeometryFaces.ContainsKey(a) || !GeometryFaces.ContainsKey(b) ||
-                !ReadGeometryFan(a, fanA) || !ReadGeometryFan(b, fanB);
+            int survivingGeometryVertex = merge.VertexAIndex, absorbedGeometryVertex = merge.VertexBIndex;
+            bool mergeIsStaleOrAbsorbedVertexIsLocked = GeometryVersions[survivingGeometryVertex] != merge.VertexAVersion ||
+                GeometryVersions[absorbedGeometryVertex] != merge.VertexBVersion ||
+                    GeometryLocked.IsSet(absorbedGeometryVertex);
+            if (mergeIsStaleOrAbsorbedVertexIsLocked) return false;
+            using var survivingVertexFan = new NativeHashMap<int, int>(16, Allocator.Temp);
+            using var absorbedVertexFan = new NativeHashMap<int, int>(16, Allocator.Temp);
+            bool hasInvalidEndpointFan = !GeometryFaces.ContainsKey(survivingGeometryVertex) ||
+                !GeometryFaces.ContainsKey(absorbedGeometryVertex) ||
+                !ReadGeometryFan(survivingGeometryVertex, survivingVertexFan) ||
+                    !ReadGeometryFan(absorbedGeometryVertex, absorbedVertexFan);
             if (hasInvalidEndpointFan) return false;
-            if (!fanA.TryGetValue(b, out int incidence)) return false;
-            int boundaryA = 0, boundaryB = 0, common = 0;
-            foreach (var entry in fanA)
+            if (!survivingVertexFan.TryGetValue(absorbedGeometryVertex, out int collapseEdgeDirections)) return false;
+            int survivingBoundaryEdgeCount = 0, absorbedBoundaryEdgeCount = 0, sharedNeighborCount = 0;
+            foreach (var entry in survivingVertexFan)
             {
-                if (entry.Value != 3) boundaryA++;
-                if (fanB.ContainsKey(entry.Key)) common++;
+                // An interior edge has both direction bits set.
+                if (entry.Value != 3) survivingBoundaryEdgeCount++;
+                if (absorbedVertexFan.ContainsKey(entry.Key)) sharedNeighborCount++;
             }
-            foreach (var entry in fanB)
-                if (entry.Value != 3) boundaryB++;
-            bool isInteriorEdge = incidence == 3;
-            bool joinsBoundaryVerticesAcrossInterior = isInteriorEdge && boundaryA != 0 && boundaryB != 0;
-            bool hasUnexpectedSharedNeighborCount = common != (isInteriorEdge ? 2 : 1);
+            foreach (var entry in absorbedVertexFan)
+                if (entry.Value != 3) absorbedBoundaryEdgeCount++;
+            bool isInteriorEdge = collapseEdgeDirections == 3;
+            bool joinsBoundaryVerticesAcrossInterior = isInteriorEdge &&
+                survivingBoundaryEdgeCount != 0 && absorbedBoundaryEdgeCount != 0;
+            bool hasUnexpectedSharedNeighborCount = sharedNeighborCount != (isInteriorEdge ? 2 : 1);
             if (joinsBoundaryVerticesAcrossInterior || hasUnexpectedSharedNeighborCount) return false;
 
             // The full link condition also excludes a shared *edge* of the links
             // (e.g. collapsing an edge of a tetrahedron).
-            foreach (int t in GeometryFaces.GetValuesForKey(b))
+            foreach (int absorbedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
-                var g = GeometryTriangle(t);
-                if (math.any(g == a)) continue;
-                int i = g.x == b ? 0 : g.y == b ? 1 : 2;
-                int x = g[(i + 1) % 3], y = g[(i + 2) % 3];
-                if (!fanA.ContainsKey(x) || !fanA.ContainsKey(y)) continue;
-                foreach (int other in GeometryFaces.GetValuesForKey(a))
+                var absorbedGeometryTriangle = GeometryTriangle(absorbedTriangleIndex);
+                if (math.any(absorbedGeometryTriangle == survivingGeometryVertex)) continue;
+                int absorbedCornerIndex = absorbedGeometryTriangle.x == absorbedGeometryVertex ? 0 : absorbedGeometryTriangle.y == absorbedGeometryVertex ? 1 : 2;
+                int firstLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 1) % 3], secondLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 2) % 3];
+                if (!survivingVertexFan.ContainsKey(firstLinkVertex) ||
+                    !survivingVertexFan.ContainsKey(secondLinkVertex)) continue;
+                foreach (int survivingTriangleIndex in GeometryFaces.GetValuesForKey(survivingGeometryVertex))
                 {
-                    var h = GeometryTriangle(other);
-                    bool sharesLinkEdge = math.any(h == x) && math.any(h == y);
+                    var survivingGeometryTriangle = GeometryTriangle(survivingTriangleIndex);
+                    bool sharesLinkEdge = math.any(survivingGeometryTriangle == firstLinkVertex) &&
+                        math.any(survivingGeometryTriangle == secondLinkVertex);
                     if (sharesLinkEdge) return false;
                 }
             }
-            return GeometryNormalsValid(a, b, merge.Position) &&
-                   GeometryNormalsValid(b, a, merge.Position);
+            return GeometryNormalsValid(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) &&
+                   GeometryNormalsValid(absorbedGeometryVertex, survivingGeometryVertex, merge.Position);
         }
 
-        readonly bool GeometryNormalsValid(int v, int other, float3 position)
+        /// <summary>
+        /// Checks the face normals after moving one endpoint. Faces containing both endpoints are
+        /// skipped because they will be removed.
+        /// </summary>
+        readonly bool GeometryNormalsValid(int movingGeometryVertex, int otherGeometryVertex, float3 collapsePosition)
         {
-            foreach (int t in GeometryFaces.GetValuesForKey(v))
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(movingGeometryVertex))
             {
-                var g = GeometryTriangle(t);
-                if (math.any(g == other)) continue;
-                int i = g.x == v ? 0 : g.y == v ? 1 : 2;
-                if (!IsTriangleNormalValid(t, position,
-                    VertexPositionBuffer[g[(i + 1) % 3]], VertexPositionBuffer[g[(i + 2) % 3]]))
+                var geometryTriangle = GeometryTriangle(triangleIndex);
+                if (math.any(geometryTriangle == otherGeometryVertex)) continue;
+                int movingCornerIndex = geometryTriangle.x == movingGeometryVertex ? 0 : geometryTriangle.y == movingGeometryVertex ? 1 : 2;
+                if (!IsTriangleNormalValid(triangleIndex, collapsePosition,
+                    VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 1) % 3]], VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 2) % 3]]))
                     return false;
             }
             return true;
         }
 
+        /// <summary>
+        /// Applies an accepted collapse. Transfers face references, updates wedge attributes and
+        /// shared deformation, and refreshes affected candidates.
+        /// </summary>
         void ApplyGeometryMerge(VertexMerge merge)
         {
-            int vertexA = merge.VertexAIndex, vertexB = merge.VertexBIndex;
-            using var faces = new UnsafeList<int>(16, Allocator.Temp);
-            using var touched = new NativeHashSet<int>(16, Allocator.Temp);
-            using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly())
-                .FindWedgeReplacements(survivingGeometryVertex: vertexA, absorbedGeometryVertex: vertexB);
-            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
+            int survivingGeometryVertex = merge.VertexAIndex, absorbedGeometryVertex = merge.VertexBIndex;
+            using var absorbedFaceIndices = new UnsafeList<int>(16, Allocator.Temp);
+            using var wedgesWithRemovedReferences = new NativeHashSet<int>(16, Allocator.Temp);
+            using var survivingWedges = new NativeHashSet<int>(16, Allocator.Temp);
+            var wedgeReplacements = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly())
+                .FindWedgeReplacements(survivingGeometryVertex: survivingGeometryVertex, absorbedGeometryVertex: absorbedGeometryVertex);
+            // Copy the face indices before changing the reverse lookup.
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
+                absorbedFaceIndices.Add(triangleIndex);
 
-            var change = merge.Position != VertexPositionBuffer[vertexA];
-            float lengthSquared = math.lengthsq(VertexPositionBuffer[vertexB] - VertexPositionBuffer[vertexA]);
-            float lerpFactor = lengthSquared > 0f ? ComputeLerpFactor(vertexA, vertexB, merge.Position) : 0f;
-            bool canUpdateTargetAttributes = !GeometryLocked.IsSet(vertexA);
-            bool needsWedgeInterpolation = canUpdateTargetAttributes && (math.any(change) || lerpFactor != 0f);
+            // Interpolate matched wedges while the original faces are still available.
+            var survivingPositionChanged = merge.Position != VertexPositionBuffer[survivingGeometryVertex];
+            float edgeLengthSquared = math.lengthsq(VertexPositionBuffer[absorbedGeometryVertex] - VertexPositionBuffer[survivingGeometryVertex]);
+            float edgeLerpFactor = edgeLengthSquared > 0f ? ComputeLerpFactor(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) : 0f;
+            bool canUpdateSurvivingAttributes = !GeometryLocked.IsSet(survivingGeometryVertex);
+            bool needsWedgeInterpolation = canUpdateSurvivingAttributes && (math.any(survivingPositionChanged) ||
+                edgeLerpFactor != 0f);
             if (needsWedgeInterpolation)
             {
-                for (int i = 0; i < matches.Count; i++)
+                for (int cornerIndex = 0; cornerIndex < wedgeReplacements.Count; cornerIndex++)
                 {
-                    var match = matches[i];
-                    MergeVertexAttributeData(match.y, match.x, merge.Position, geometryOwnsDeformation: true);
+                    var replacementPair = wedgeReplacements[cornerIndex];
+                    MergeVertexAttributeData(replacementPair.y, replacementPair.x, merge.Position, geometryOwnsDeformation: true);
                 }
             }
-            bool needsBoneWeightInterpolation = canUpdateTargetAttributes && lerpFactor > 0f;
+            // Update bone weights once at the shared vertex, then copy them to its wedges.
+            bool needsBoneWeightInterpolation = canUpdateSurvivingAttributes && edgeLerpFactor > 0f;
             if (needsBoneWeightInterpolation)
-                MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                MergeBlendWeightAndIndices(survivingGeometryVertex, absorbedGeometryVertex, edgeLerpFactor);
 
-            foreach (int triangle in faces)
+            // Remove faces on the collapsed edge. Transfer the other faces to the surviving vertex.
+            foreach (int triangleIndex in absorbedFaceIndices)
             {
-                var wedges = Triangles[triangle];
-                var geometry = GeometryTriangle(triangle);
-                if (math.any(geometry == vertexA))
+                var triangleWedges = Triangles[triangleIndex];
+                var geometryTriangle = GeometryTriangle(triangleIndex);
+                if (math.any(geometryTriangle == survivingGeometryVertex))
                 {
-                    for (int i = 0; i < 3; i++)
+                    for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                     {
-                        GeometryFaces.Remove(geometry[i], triangle);
-                        VertexContainingTriangles.Remove(wedges[i], triangle);
-                        touched.Add(wedges[i]);
+                        GeometryFaces.Remove(geometryTriangle[cornerIndex], triangleIndex);
+                        VertexContainingTriangles.Remove(triangleWedges[cornerIndex], triangleIndex);
+                        wedgesWithRemovedReferences.Add(triangleWedges[cornerIndex]);
                     }
-                    DiscardTriangle(triangle);
+                    DiscardTriangle(triangleIndex);
                     continue;
                 }
-                int corner = geometry.x == vertexB ? 0 : geometry.y == vertexB ? 1 : 2;
-                int replacedWedge = wedges[corner];
-                if (matches.TryGetReplacement(replacedWedge, out int replacementWedge))
+                int absorbedCornerIndex = geometryTriangle.x == absorbedGeometryVertex ? 0 : geometryTriangle.y == absorbedGeometryVertex ? 1 : 2;
+                int replacedWedge = triangleWedges[absorbedCornerIndex];
+                if (wedgeReplacements.TryGetReplacement(replacedWedge, out int replacementWedge))
                 {
-                    VertexContainingTriangles.Remove(replacedWedge, triangle);
-                    touched.Add(replacedWedge);
-                    wedges[corner] = replacementWedge;
-                    VertexContainingTriangles.Add(replacementWedge, triangle);
-                    Triangles[triangle] = wedges;
+                    VertexContainingTriangles.Remove(replacedWedge, triangleIndex);
+                    wedgesWithRemovedReferences.Add(replacedWedge);
+                    triangleWedges[absorbedCornerIndex] = replacementWedge;
+                    VertexContainingTriangles.Add(replacementWedge, triangleIndex);
+                    Triangles[triangleIndex] = triangleWedges;
                 }
-                GeometryFaces.Add(vertexA, triangle);
+                GeometryFaces.Add(survivingGeometryVertex, triangleIndex);
             }
 
-            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexA))
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(survivingGeometryVertex))
             {
-                var wedges = Triangles[triangle];
-                for (int i = 0; i < 3; i++)
+                var triangleWedges = Triangles[triangleIndex];
+                for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
-                    int wedge = wedges[i];
-                    int parent = GeometryParents[wedge];
-                    if (parent != vertexA && parent != vertexB) continue;
-                    survivors.Add(wedge);
+                    int wedge = triangleWedges[cornerIndex];
+                    int wedgeGeometryVertex = GeometryParents[wedge];
+                    if (wedgeGeometryVertex != survivingGeometryVertex &&
+                        wedgeGeometryVertex != absorbedGeometryVertex) continue;
+                    survivingWedges.Add(wedge);
                 }
             }
-            // Use surviving faces before moving any of their vertices.
-            foreach (int wedge in survivors)
+            // Extrapolate wedges not handled by the matched pairs. Use pre-move positions.
+            foreach (int wedge in survivingWedges)
             {
-                if (matches.IsReplacementWedge(wedge)) continue;
+                if (wedgeReplacements.IsReplacementWedge(wedge)) continue;
 
                 if (Options.UseBarycentricCoordinateInterpolation)
                     ExtrapolateWedgeAttributes(wedge, merge.Position);
                 else
                     ExtrapolateWedgeAttributesAlongEdge(wedge, merge.Position);
             }
-            foreach (int wedge in survivors)
+            foreach (int wedge in survivingWedges)
             {
-                GeometryParents[wedge] = vertexA;
+                GeometryParents[wedge] = survivingGeometryVertex;
                 VertexPositionBuffer[wedge] = merge.Position;
-                CopyGeometryBoneWeights(vertexA, wedge);
+                CopyGeometryBoneWeights(survivingGeometryVertex, wedge);
             }
-            foreach (int wedge in touched)
+            foreach (int wedge in wedgesWithRemovedReferences)
                 if (!VertexContainingTriangles.ContainsKey(wedge)) DiscardVertex(wedge);
 
-            VertexPositionBuffer[vertexA] = merge.Position;
-            GeometryParents[vertexB] = vertexA;
-            GeometryFaces.Remove(vertexB);
-            VertexErrorQuadrics[vertexA] += VertexErrorQuadrics[vertexB];
-            VertexErrorQuadrics[vertexB] = default;
-            GeometryVersions[vertexB]++;
-            RefreshGeometryCandidates(vertexA, touched);
+            VertexPositionBuffer[survivingGeometryVertex] = merge.Position;
+            GeometryParents[absorbedGeometryVertex] = survivingGeometryVertex;
+            GeometryFaces.Remove(absorbedGeometryVertex);
+            VertexErrorQuadrics[survivingGeometryVertex] += VertexErrorQuadrics[absorbedGeometryVertex];
+            VertexErrorQuadrics[absorbedGeometryVertex] = default;
+            GeometryVersions[absorbedGeometryVertex]++;
+            RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences);
         }
 
-        void ExtrapolateWedgeAttributes(int wedge, float3 position)
+        /// <summary>
+        /// Extrapolates attributes from the incident face most parallel to the displacement. Breaks
+        /// ties by triangle index.
+        /// </summary>
+        void ExtrapolateWedgeAttributes(int wedge, float3 collapsePosition)
         {
-            var origin = VertexPositionBuffer[wedge];
-            var displacement = position - origin;
+            var wedgePosition = VertexPositionBuffer[wedge];
+            var displacement = collapsePosition - wedgePosition;
             if (!math.any(displacement != 0f)) return;
 
-            int bestFace = -1;
-            float bestScore = float.PositiveInfinity;
-            float3 bestWeights = default;
-            foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
+            int bestTriangleIndex = -1;
+            float smallestNormalComponent = float.PositiveInfinity;
+            float3 bestBarycentricWeights = default;
+            foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
             {
-                var triangle = Triangles[face];
-                int corner = triangle.x == wedge ? 0 : triangle.y == wedge ? 1 : 2;
-                int next = (corner + 1) % 3, last = (corner + 2) % 3;
-                var edge1 = VertexPositionBuffer[triangle[next]] - origin;
-                var edge2 = VertexPositionBuffer[triangle[last]] - origin;
-                if (!TryGetWedgeExtrapolation(edge1, edge2, displacement, out float score, out float2 weights))
+                var triangleWedges = Triangles[triangleIndex];
+                int wedgeCornerIndex = triangleWedges.x == wedge ? 0 : triangleWedges.y == wedge ? 1 : 2;
+                int firstOtherCornerIndex = (wedgeCornerIndex + 1) % 3, secondOtherCornerIndex = (wedgeCornerIndex + 2) % 3;
+                var firstEdge = VertexPositionBuffer[triangleWedges[firstOtherCornerIndex]] - wedgePosition;
+                var secondEdge = VertexPositionBuffer[triangleWedges[secondOtherCornerIndex]] - wedgePosition;
+                if (!TryGetWedgeExtrapolation(firstEdge, secondEdge, displacement, out float normalComponent, out float2 otherCornerWeights))
                     continue;
-                bool isBetterFace = score < bestScore || (score == bestScore && face < bestFace);
+                bool isBetterFace = normalComponent < smallestNormalComponent ||
+                    (normalComponent == smallestNormalComponent && triangleIndex < bestTriangleIndex);
                 if (!isBetterFace) continue;
 
-                bestFace = face;
-                bestScore = score;
-                bestWeights[corner] = 1f - weights.x - weights.y;
-                bestWeights[next] = weights.x;
-                bestWeights[last] = weights.y;
+                bestTriangleIndex = triangleIndex;
+                smallestNormalComponent = normalComponent;
+                bestBarycentricWeights[wedgeCornerIndex] = 1f - otherCornerWeights.x - otherCornerWeights.y;
+                bestBarycentricWeights[firstOtherCornerIndex] = otherCornerWeights.x;
+                bestBarycentricWeights[secondOtherCornerIndex] = otherCornerWeights.y;
             }
-            if (bestFace >= 0)
-                MergeTriangleAttributes(Triangles[bestFace], wedge, bestWeights);
+            if (bestTriangleIndex >= 0)
+                MergeTriangleAttributes(Triangles[bestTriangleIndex], wedge, bestBarycentricWeights);
         }
 
-        void ExtrapolateWedgeAttributesAlongEdge(int wedge, float3 position)
+        /// <summary>
+        /// Extrapolates attributes along the incident wedge edge most aligned with the
+        /// displacement. Breaks ties by neighbor wedge index.
+        /// </summary>
+        void ExtrapolateWedgeAttributesAlongEdge(int wedge, float3 collapsePosition)
         {
-            var origin = VertexPositionBuffer[wedge];
-            var displacement = position - origin;
+            var wedgePosition = VertexPositionBuffer[wedge];
+            var displacement = collapsePosition - wedgePosition;
             if (!math.any(displacement != 0f)) return;
 
-            int bestNeighbor = -1;
-            float bestScore = float.NegativeInfinity;
-            float bestFactor = 0f;
-            foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
+            int bestNeighborWedge = -1;
+            float greatestAlignment = float.NegativeInfinity;
+            float bestLerpFactor = 0f;
+            foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
             {
-                var triangle = Triangles[face];
-                for (int corner = 0; corner < 3; corner++)
+                var triangleWedges = Triangles[triangleIndex];
+                for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
-                    int neighbor = triangle[corner];
-                    if (neighbor == wedge) continue;
+                    int neighborWedge = triangleWedges[cornerIndex];
+                    if (neighborWedge == wedge) continue;
 
-                    var edge = VertexPositionBuffer[neighbor] - origin;
-                    if (!TryGetWedgeEdgeExtrapolation(edge, displacement, out float score, out float factor))
+                    var edge = VertexPositionBuffer[neighborWedge] - wedgePosition;
+                    if (!TryGetWedgeEdgeExtrapolation(edge, displacement, out float alignment, out float lerpFactor))
                         continue;
-                    bool isBetterEdge = score > bestScore || (score == bestScore && neighbor < bestNeighbor);
+                    bool isBetterEdge = alignment > greatestAlignment ||
+                        (alignment == greatestAlignment && neighborWedge < bestNeighborWedge);
                     if (!isBetterEdge) continue;
 
-                    bestNeighbor = neighbor;
-                    bestScore = score;
-                    bestFactor = factor;
+                    bestNeighborWedge = neighborWedge;
+                    greatestAlignment = alignment;
+                    bestLerpFactor = lerpFactor;
                 }
             }
 
-            if (bestNeighbor >= 0)
+            if (bestNeighborWedge >= 0)
             {
-                MergeEdgeVectorAttributes(wedge, bestNeighbor, bestFactor);
-                MergeBlendShapes(wedge, bestNeighbor, bestFactor);
+                MergeEdgeVectorAttributes(wedge, bestNeighborWedge, bestLerpFactor);
+                MergeBlendShapes(wedge, bestNeighborWedge, bestLerpFactor);
             }
         }
 
+        /// <summary>
+        /// Computes the unsigned alignment score and signed interpolation factor for projection
+        /// onto an edge. Returns false for unusable data.
+        /// </summary>
         internal static bool TryGetWedgeEdgeExtrapolation(float3 edge, float3 displacement,
-            out float score, out float factor)
+            out float alignment, out float lerpFactor)
         {
-            score = default;
-            factor = default;
-            float lengthSquared = math.lengthsq(edge);
-            if (!(lengthSquared > 0f) || !math.isfinite(lengthSquared)) return false;
+            alignment = default;
+            lerpFactor = default;
+            float edgeLengthSquared = math.lengthsq(edge);
+            if (!(edgeLengthSquared > 0f) || !math.isfinite(edgeLengthSquared)) return false;
 
-            float projection = math.dot(displacement, edge);
+            float displacementEdgeDot = math.dot(displacement, edge);
             // Compare alignment in either direction. Keep the signed factor for extrapolation.
-            score = math.abs(projection) * math.rsqrt(lengthSquared);
-            factor = projection / lengthSquared;
-            return math.isfinite(score) && math.isfinite(factor);
+            alignment = math.abs(displacementEdgeDot) * math.rsqrt(edgeLengthSquared);
+            lerpFactor = displacementEdgeDot / edgeLengthSquared;
+            return math.isfinite(alignment) && math.isfinite(lerpFactor);
         }
 
-        internal static bool TryGetWedgeExtrapolation(float3 edge1, float3 edge2, float3 displacement,
-            out float score, out float2 weights)
+        /// <summary>
+        /// Projects displacement onto the triangle plane. Returns the absolute normal component and
+        /// weights for the two non-origin corners when valid.
+        /// </summary>
+        internal static bool TryGetWedgeExtrapolation(float3 firstEdge, float3 secondEdge, float3 displacement,
+            out float normalComponent, out float2 otherCornerWeights)
         {
-            score = default;
-            weights = default;
-            var normal = math.cross(edge1, edge2);
-            float areaSquared = math.lengthsq(normal);
-            float maxEdgeSquared = math.max(math.lengthsq(edge1),
-                math.max(math.lengthsq(edge2), math.lengthsq(edge2 - edge1)));
+            normalComponent = default;
+            otherCornerWeights = default;
+            var normal = math.cross(firstEdge, secondEdge);
+            float normalLengthSquared = math.lengthsq(normal);
+            float longestEdgeLengthSquared = math.max(math.lengthsq(firstEdge),
+                math.max(math.lengthsq(secondEdge), math.lengthsq(secondEdge - firstEdge)));
             // Skip degenerate and nearly flat triangles.
-            if (!(areaSquared > 1e-12f * maxEdgeSquared * maxEdgeSquared)) return false;
+            if (!(normalLengthSquared > 1e-12f * longestEdgeLengthSquared * longestEdgeLengthSquared)) return false;
 
             // A smaller normal component means the move is more parallel to this face.
-            score = math.abs(math.dot(displacement, normal)) * math.rsqrt(areaSquared);
+            normalComponent = math.abs(math.dot(displacement, normal)) * math.rsqrt(normalLengthSquared);
             // These weights also work outside the triangle. Do not clamp them.
-            weights = new float2(math.dot(math.cross(displacement, edge2), normal),
-                math.dot(math.cross(edge1, displacement), normal)) / areaSquared;
-            return math.isfinite(score) && math.all(math.isfinite(weights)) &&
-                math.isfinite(1f - weights.x - weights.y);
+            otherCornerWeights = new float2(math.dot(math.cross(displacement, secondEdge), normal),
+                math.dot(math.cross(firstEdge, displacement), normal)) / normalLengthSquared;
+            return math.isfinite(normalComponent) && math.all(math.isfinite(otherCornerWeights)) &&
+                math.isfinite(1f - otherCornerWeights.x - otherCornerWeights.y);
         }
 
-        void RefreshGeometryCandidates(int vertexA, NativeHashSet<int> touched)
+        /// <summary>
+        /// Invalidates old candidates for affected geometry vertices and enqueues a fresh candidate
+        /// for each affected edge.
+        /// </summary>
+        void RefreshGeometryCandidates(int survivingGeometryVertex, NativeHashSet<int> wedgesWithRemovedReferences)
         {
-            using var dirty = new NativeHashSet<int>(16, Allocator.Temp);
-            using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
-            var queue = GeometryMergeQueue;
-            dirty.Add(vertexA);
+            using var affectedGeometryVertices = new NativeHashSet<int>(16, Allocator.Temp);
+            using var neighborGeometryVertices = new NativeHashSet<int>(16, Allocator.Temp);
+            var mergeQueue = GeometryMergeQueue;
+            affectedGeometryVertices.Add(survivingGeometryVertex);
             // A changed wedge can affect the cost per vertex of any edge in its faces.
-            AddGeometryFaceVertices(vertexA, dirty);
-            foreach (int wedge in touched)
-                AddGeometryFaceVertices(GeometryParents[wedge], dirty);
+            AddGeometryFaceVertices(survivingGeometryVertex, affectedGeometryVertices);
+            foreach (int wedge in wedgesWithRemovedReferences)
+                AddGeometryFaceVertices(GeometryParents[wedge], affectedGeometryVertices);
 
-            foreach (int vertex in dirty) GeometryVersions[vertex]++;
-            foreach (int vertex in dirty)
+            foreach (int geometryVertex in affectedGeometryVertices) GeometryVersions[geometryVertex]++;
+            foreach (int geometryVertex in affectedGeometryVertices)
             {
-                queue.GetNeighbors(vertex, neighbors);
-                foreach (int neighbor in neighbors)
+                mergeQueue.GetNeighbors(geometryVertex, neighborGeometryVertices);
+                foreach (int neighborGeometryVertex in neighborGeometryVertices)
                 {
-                    if (neighbor == vertexA) continue; // Enqueue from the surviving endpoint.
-                    if (vertex != vertexA && neighbor < vertex && dirty.Contains(neighbor)) continue;
-                    queue.Enqueue(vertex, neighbor);
+                    if (neighborGeometryVertex == survivingGeometryVertex) continue; // Enqueue from the surviving endpoint.
+                    if (geometryVertex != survivingGeometryVertex &&
+                        neighborGeometryVertex < geometryVertex && affectedGeometryVertices.Contains(neighborGeometryVertex)) continue;
+                    mergeQueue.Enqueue(geometryVertex, neighborGeometryVertex);
                 }
             }
         }
 
-        readonly void AddGeometryFaceVertices(int vertex, NativeHashSet<int> vertices)
+        /// <summary>
+        /// Adds all shared vertex indices from faces incident to the given shared vertex.
+        /// </summary>
+        readonly void AddGeometryFaceVertices(int geometryVertex, NativeHashSet<int> faceGeometryVertices)
         {
-            foreach (int face in GeometryFaces.GetValuesForKey(vertex))
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(geometryVertex))
             {
-                var geometry = GeometryTriangle(face);
-                vertices.Add(geometry.x);
-                vertices.Add(geometry.y);
-                vertices.Add(geometry.z);
+                var geometryTriangle = GeometryTriangle(triangleIndex);
+                faceGeometryVertices.Add(geometryTriangle.x);
+                faceGeometryVertices.Add(geometryTriangle.y);
+                faceGeometryVertices.Add(geometryTriangle.z);
             }
         }
 
-        void CopyGeometryBoneWeights(int source, int wedge)
+        /// <summary>
+        /// Copies the shared vertex's bone indices and weights to a wedge.
+        /// </summary>
+        void CopyGeometryBoneWeights(int representativeGeometryVertex, int destinationWedge)
         {
-            int stride = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
-            for (int i = 0; i < stride; i++)
+            int boneInfluencesPerVertex = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
+            for (int influenceIndex = 0; influenceIndex < boneInfluencesPerVertex; influenceIndex++)
             {
-                VertexBlendIndicesBuffer[wedge * stride + i] = VertexBlendIndicesBuffer[source * stride + i];
-                VertexBlendWeightBuffer[wedge * stride + i] = VertexBlendWeightBuffer[source * stride + i];
+                VertexBlendIndicesBuffer[destinationWedge * boneInfluencesPerVertex + influenceIndex] = VertexBlendIndicesBuffer[representativeGeometryVertex * boneInfluencesPerVertex + influenceIndex];
+                VertexBlendWeightBuffer[destinationWedge * boneInfluencesPerVertex + influenceIndex] = VertexBlendWeightBuffer[representativeGeometryVertex * boneInfluencesPerVertex + influenceIndex];
             }
         }
     }
