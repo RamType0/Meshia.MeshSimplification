@@ -4,6 +4,7 @@ using Unity.Mathematics;
 
 namespace Meshia.MeshSimplification
 {
+    /// <summary>Finds attribute vertex replacements for a shared edge collapse.</summary>
     readonly ref struct WedgeMatcher
     {
         readonly ReadOnlySpan<int3> Triangles;
@@ -24,50 +25,74 @@ namespace Meshia.MeshSimplification
         static int WedgeAt(int3 triangle, int3 geometry, int vertex) =>
             triangle[geometry.x == vertex ? 0 : geometry.y == vertex ? 1 : 2];
 
-        // The validated edge has at most two incident faces. Keep only distinct,
-        // one-to-one matches (source, target), using -1 for an absent pair.
-        public WedgeMatches FindMatches(int vertexA, int vertexB)
+        /// <summary>Finds one-to-one wedge replacements for a collapse from source to target.</summary>
+        /// <param name="targetGeometryVertex">The shared vertex that survives the collapse.</param>
+        /// <param name="sourceGeometryVertex">The shared vertex that is collapsed into the target.</param>
+        /// <returns>Zero to two pairs, each ordered as (source wedge, target wedge).</returns>
+        /// <remarks>
+        /// The shared edge must have at most two incident faces. Only those faces can supply
+        /// pairs. Identical pairs are returned once. Pairs that share only one endpoint
+        /// are both omitted.
+        /// </remarks>
+        public WedgeMatches FindWedgeReplacements(int targetGeometryVertex, int sourceGeometryVertex)
         {
-            var first = new int2(-1);
-            var second = new int2(-1);
-            if (!GeometryFaces.TryGetFirstValue(vertexB, out int triangle, out var iterator))
-                return new WedgeMatches(first, second);
+            FixedList32Bytes<int2> pairs = default;
+            if (!GeometryFaces.TryGetFirstValue(sourceGeometryVertex, out int triangle, out var iterator))
+                return default;
             do
             {
                 var wedges = Triangles[triangle];
                 var geometry = GetGeometryTriangle(wedges, GeometryParents);
-                if (!math.any(geometry == vertexA)) continue;
-                var pair = new int2(WedgeAt(wedges, geometry, vertexB), WedgeAt(wedges, geometry, vertexA));
-                if (first.x < 0)
+                if (!math.any(geometry == targetGeometryVertex)) continue;
+                var pair = new int2(WedgeAt(wedges, geometry, sourceGeometryVertex),
+                    WedgeAt(wedges, geometry, targetGeometryVertex));
+                if (pairs.Length == 0)
                 {
-                    first = pair;
+                    pairs.Add(pair);
                     continue;
                 }
 
-                var same = first == pair;
-                if (!math.any(same)) second = pair;
-                else if (!math.all(same)) first = new int2(-1);
+                var same = pairs[0] == pair;
+                if (!math.any(same)) pairs.Add(pair);
+                else if (!math.all(same)) pairs.Clear();
                 break;
             } while (GeometryFaces.TryGetNextValue(out triangle, ref iterator));
-            return new WedgeMatches(first, second);
+            return new WedgeMatches(pairs);
         }
     }
 
+    /// <summary>Stores the accepted wedge replacements without allocating an array.</summary>
     readonly struct WedgeMatches
     {
-        public readonly int2 First;
-        public readonly int2 Second;
+        readonly FixedList32Bytes<int2> pairs;
 
-        public WedgeMatches(int2 first, int2 second)
+        public WedgeMatches(FixedList32Bytes<int2> pairs)
         {
-            First = first;
-            Second = second;
+            this.pairs = pairs;
         }
 
+        /// <summary>Gets the number of accepted replacement pairs.</summary>
+        public int Count => pairs.Length;
+
+        /// <summary>Gets a pair with the source in <c>x</c> and the target in <c>y</c>.</summary>
+        public int2 this[int index] => pairs[index];
+
+        /// <summary>Looks up the replacement for a source wedge.</summary>
+        /// <param name="source">The wedge index to replace.</param>
+        /// <param name="target">The replacement wedge index, or -1 if no pair was accepted.</param>
+        /// <returns>Whether the source wedge has a replacement.</returns>
         public bool TryGetTarget(int source, out int target)
         {
-            target = source == First.x ? First.y : source == Second.x ? Second.y : -1;
-            return target >= 0;
+            for (int i = 0; i < Count; i++)
+            {
+                var pair = this[i];
+                if (pair.x != source) continue;
+                target = pair.y;
+                return true;
+            }
+
+            target = -1;
+            return false;
         }
     }
 }

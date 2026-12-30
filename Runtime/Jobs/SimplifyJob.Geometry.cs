@@ -126,9 +126,7 @@ namespace Meshia.MeshSimplification
             using var faces = new UnsafeList<int>(16, Allocator.Temp);
             using var touched = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivors = new NativeHashSet<int>(16, Allocator.Temp);
-            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly()).FindMatches(vertexA, vertexB);
-            var firstMatch = matches.First;
-            var secondMatch = matches.Second;
+            var matches = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly()).FindWedgeReplacements(vertexA, vertexB);
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB)) faces.Add(triangle);
 
             var change = merge.Position != VertexPositionBuffer[vertexA];
@@ -138,10 +136,11 @@ namespace Meshia.MeshSimplification
             bool needsWedgeInterpolation = canUpdateTargetAttributes && (math.any(change) || lerpFactor != 0f);
             if (needsWedgeInterpolation)
             {
-                if (firstMatch.x >= 0)
-                    MergeVertexAttributeData(firstMatch.y, firstMatch.x, merge.Position, geometryOwnsDeformation: true);
-                if (secondMatch.x >= 0)
-                    MergeVertexAttributeData(secondMatch.y, secondMatch.x, merge.Position, geometryOwnsDeformation: true);
+                for (int i = 0; i < matches.Count; i++)
+                {
+                    var match = matches[i];
+                    MergeVertexAttributeData(match.y, match.x, merge.Position, geometryOwnsDeformation: true);
+                }
             }
             bool needsBoneWeightInterpolation = canUpdateTargetAttributes && lerpFactor > 0f;
             if (needsBoneWeightInterpolation)

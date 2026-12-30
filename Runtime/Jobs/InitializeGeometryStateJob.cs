@@ -127,7 +127,7 @@ namespace Meshia.MeshSimplification
         {
             var matcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
                 GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
-            var matches = matcher.FindMatches(vertexA, vertexB);
+            var matches = matcher.FindWedgeReplacements(vertexA, vertexB);
             int count = 0;
             foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
             {
@@ -142,8 +142,14 @@ namespace Meshia.MeshSimplification
                     if (!LosesAllFaces(wedge, triangle, vertexA, vertexB, matches)) continue;
 
                     // A matched target can gain faces from its source.
-                    bool gainsFaces = (matches.First.y == wedge && HasSurvivingSourceFace(matches.First.x, vertexA)) ||
-                        (matches.Second.y == wedge && HasSurvivingSourceFace(matches.Second.x, vertexA));
+                    bool gainsFaces = false;
+                    for (int j = 0; j < matches.Count; j++)
+                    {
+                        var match = matches[j];
+                        if (match.y != wedge) continue;
+                        gainsFaces = HasSurvivingSourceFace(match.x, vertexA);
+                        break;
+                    }
                     if (!gainsFaces) count++;
                 }
             }
