@@ -70,10 +70,6 @@ namespace Meshia.MeshSimplification
                 for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
                     int wedge = triangleWedges[cornerIndex];
-                    // A triangle can list the same wedge at more than one corner.
-                    bool isRepeatedCorner = (cornerIndex > 0 && wedge == triangleWedges.x) ||
-                        (cornerIndex > 1 && wedge == triangleWedges.y);
-                    if (isRepeatedCorner) continue;
                     if (!LosesAllExistingFacesOnFirstRemovedFace(
                         wedge, removedTriangleIndex, survivingGeometryVertex, absorbedGeometryVertex, wedgeReplacements)) continue;
 
