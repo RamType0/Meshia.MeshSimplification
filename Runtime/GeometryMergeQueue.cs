@@ -3,104 +3,181 @@ using Unity.Mathematics;
 
 namespace Meshia.MeshSimplification
 {
+    /// <summary>
+    /// Builds and enqueues collapse candidates for edges between shared geometry vertices.
+    /// </summary>
+    /// <remarks>
+    /// This type does not apply collapses. The caller validates candidates after dequeueing.
+    /// </remarks>
     struct GeometryMergeQueue
     {
+        // Triangles and VertexContainingTriangles use wedge indices.
         public NativeArray<int3> Triangles;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
+
+        // Maps each wedge to its shared geometry vertex.
         public NativeList<int> GeometryParents;
+
         public NativeList<int> GeometryVersions;
         public NativeBitArray GeometryLocked;
+
+        // Unlike VertexContainingTriangles, this index uses shared geometry vertices as keys.
         public NativeParallelMultiHashMap<int, int> GeometryFaces;
+
         public NativeMinPriorityQueue<VertexMerge> VertexMerges;
         public MergeFactory Factory;
 
-        readonly int3 GeometryTriangle(int t) =>
-            WedgeMatcher.GetGeometryTriangle(Triangles[t], GeometryParents.AsArray().AsReadOnlySpan());
+        /// <summary>Maps a triangle's wedge indices to shared geometry vertex indices.</summary>
+        /// <param name="triangleIndex">Index of the triangle to map.</param>
+        /// <returns>The shared geometry vertex index at each corner, in the original corner order.</returns>
+        readonly int3 GetGeometryTriangle(int triangleIndex) =>
+            WedgeMatcher.GetGeometryTriangle(Triangles[triangleIndex], GeometryParents.AsArray().AsReadOnlySpan());
 
-        public readonly void GetNeighbors(int a, NativeHashSet<int> neighbors)
+        /// <summary>Collects the distinct shared geometry vertices adjacent to a vertex.</summary>
+        /// <param name="geometryVertex">Shared geometry vertex whose incident triangles are examined.</param>
+        /// <param name="neighbors">Output set. Its previous contents are cleared.</param>
+        public readonly void GetNeighbors(int geometryVertex, NativeHashSet<int> neighbors)
         {
             neighbors.Clear();
-            foreach (int t in GeometryFaces.GetValuesForKey(a))
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(geometryVertex))
             {
-                var g = GeometryTriangle(t);
-                for (int i = 0; i < 3; i++)
-                    if (g[i] != a) neighbors.Add(g[i]);
-            }
-        }
-
-        internal readonly int CountRemovedVertices(int vertexA, int vertexB)
-        {
-            var matcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
-                GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
-            var matches = matcher.FindWedgeReplacements(survivingGeometryVertex: vertexA, absorbedGeometryVertex: vertexB);
-            int count = 0;
-            foreach (int triangle in GeometryFaces.GetValuesForKey(vertexB))
-            {
-                if (!math.any(GeometryTriangle(triangle) == vertexA)) continue;
-                var wedges = Triangles[triangle];
-                for (int i = 0; i < 3; i++)
+                var geometryVertices = GetGeometryTriangle(triangleIndex);
+                for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
-                    int wedge = wedges[i];
-                    // Count each wedge once, even when several faces share it.
-                    bool alreadyVisitedCorner = (i > 0 && wedge == wedges.x) || (i > 1 && wedge == wedges.y);
-                    if (alreadyVisitedCorner) continue;
-                    if (!LosesAllFaces(wedge, triangle, vertexA, vertexB, matches)) continue;
-
-                    // A matched target can gain faces from its source.
-                    bool gainsFaces = false;
-                    for (int j = 0; j < matches.Count; j++)
-                    {
-                        var match = matches[j];
-                        if (match.y != wedge) continue;
-                        gainsFaces = HasSurvivingSourceFace(match.x, vertexA);
-                        break;
-                    }
-                    if (!gainsFaces) count++;
+                    int cornerGeometryVertex = geometryVertices[cornerIndex];
+                    if (cornerGeometryVertex != geometryVertex) neighbors.Add(cornerGeometryVertex);
                 }
             }
-            return count;
         }
 
-        readonly bool LosesAllFaces(int wedge, int triangle, int vertexA, int vertexB, WedgeMatches matches)
+        /// <summary>
+        /// Counts wedges on the disappearing edge faces that would have no references after the collapse.
+        /// </summary>
+        /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
+        /// <param name="absorbedGeometryVertex">Shared geometry vertex that is absorbed.</param>
+        /// <returns>The wedge count used to normalize the candidate's queue priority.</returns>
+        internal readonly int CountRemovedVertices(int survivingGeometryVertex, int absorbedGeometryVertex)
         {
-            bool isRemapped = matches.TryGetReplacement(wedge, out _);
-            foreach (int face in VertexContainingTriangles.GetValuesForKey(wedge))
+            var wedgeMatcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
+                GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
+            var wedgeReplacements = wedgeMatcher.FindWedgeReplacements(survivingGeometryVertex, absorbedGeometryVertex);
+            int removedWedgeCount = 0;
+            foreach (int removedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
-                var geometry = GeometryTriangle(face);
-                bool isRemovedFace = math.any(geometry == vertexA) && math.any(geometry == vertexB);
-                if (isRemovedFace ? face < triangle : !isRemapped) return false;
+                // Only faces containing both endpoints disappear.
+                if (!math.any(GetGeometryTriangle(removedTriangleIndex) == survivingGeometryVertex)) continue;
+                var triangleWedges = Triangles[removedTriangleIndex];
+                for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
+                {
+                    int wedge = triangleWedges[cornerIndex];
+                    // A triangle can list the same wedge at more than one corner.
+                    bool isRepeatedCorner = (cornerIndex > 0 && wedge == triangleWedges.x) ||
+                        (cornerIndex > 1 && wedge == triangleWedges.y);
+                    if (isRepeatedCorner) continue;
+                    if (!LosesAllExistingFacesOnFirstRemovedFace(
+                        wedge, removedTriangleIndex, survivingGeometryVertex, absorbedGeometryVertex, wedgeReplacements)) continue;
+
+                    // A replacement wedge can stay alive through faces transferred from the replaced wedge.
+                    bool gainsSurvivingFaces = false;
+                    for (int replacementIndex = 0; replacementIndex < wedgeReplacements.Count; replacementIndex++)
+                    {
+                        var replacementPair = wedgeReplacements[replacementIndex];
+                        if (replacementPair.y != wedge) continue;
+                        gainsSurvivingFaces = HasSurvivingFace(replacementPair.x, survivingGeometryVertex);
+                        break;
+                    }
+                    if (!gainsSurvivingFaces) removedWedgeCount++;
+                }
+            }
+            return removedWedgeCount;
+        }
+
+        /// <summary>
+        /// Checks whether a wedge loses all of its current face references and this is its
+        /// lowest-index disappearing face. This gives each counted wedge exactly one face.
+        /// </summary>
+        /// <param name="wedge">Wedge whose current face references are checked.</param>
+        /// <param name="removedTriangleIndex">Index of the disappearing triangle being counted.</param>
+        /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
+        /// <param name="absorbedGeometryVertex">Shared geometry vertex that is absorbed.</param>
+        /// <param name="wedgeReplacements">One-to-one wedge replacements for this collapse.</param>
+        /// <returns>Whether this triangle can count the loss of the wedge's current references.</returns>
+        readonly bool LosesAllExistingFacesOnFirstRemovedFace(int wedge, int removedTriangleIndex,
+            int survivingGeometryVertex, int absorbedGeometryVertex, WedgeMatches wedgeReplacements)
+        {
+            bool isReplaced = wedgeReplacements.TryGetReplacement(wedge, out _);
+            foreach (int incidentTriangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
+            {
+                var incidentGeometryVertices = GetGeometryTriangle(incidentTriangleIndex);
+                bool incidentTriangleIsRemoved = math.any(incidentGeometryVertices == survivingGeometryVertex) &&
+                    math.any(incidentGeometryVertices == absorbedGeometryVertex);
+
+                // A removed face counts only at the lowest index.
+                // A surviving face keeps this wedge unless the face switches to its replacement.
+                if (incidentTriangleIsRemoved ? incidentTriangleIndex < removedTriangleIndex : !isReplaced)
+                    return false;
             }
             return true;
         }
 
-        readonly bool HasSurvivingSourceFace(int source, int vertexA)
+        /// <summary>Checks whether a replaced wedge can transfer a surviving face to its replacement.</summary>
+        /// <param name="replacedWedge">Wedge on the absorbed endpoint.</param>
+        /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
+        /// <returns>Whether any face of the replaced wedge survives the collapse.</returns>
+        readonly bool HasSurvivingFace(int replacedWedge, int survivingGeometryVertex)
         {
-            foreach (int face in VertexContainingTriangles.GetValuesForKey(source))
-                if (!math.any(GeometryTriangle(face) == vertexA)) return true;
+            foreach (int incidentTriangleIndex in VertexContainingTriangles.GetValuesForKey(replacedWedge))
+            {
+                // The replaced wedge is already on the absorbed endpoint.
+                // Its face disappears only if it also contains the surviving endpoint.
+                if (!math.any(GetGeometryTriangle(incidentTriangleIndex) == survivingGeometryVertex)) return true;
+            }
             return false;
         }
 
-        public void Enqueue(int vertexA, int vertexB)
+        /// <summary>
+        /// Computes and enqueues a collapse candidate, skipping missing endpoints,
+        /// pairs with two locked endpoints, and candidates with non-finite data.
+        /// </summary>
+        /// <param name="firstGeometryVertex">Shared geometry vertex that survives unless only the second is locked.</param>
+        /// <param name="secondGeometryVertex">Other shared geometry vertex on the edge.</param>
+        public void Enqueue(int firstGeometryVertex, int secondGeometryVertex)
         {
-            bool cannotCollapseEdge = !GeometryFaces.ContainsKey(vertexA) || !GeometryFaces.ContainsKey(vertexB) ||
-                (GeometryLocked.IsSet(vertexA) && GeometryLocked.IsSet(vertexB));
+            bool cannotCollapseEdge = !GeometryFaces.ContainsKey(firstGeometryVertex) ||
+                !GeometryFaces.ContainsKey(secondGeometryVertex) ||
+                (GeometryLocked.IsSet(firstGeometryVertex) && GeometryLocked.IsSet(secondGeometryVertex));
             if (cannotCollapseEdge) return;
-            if (GeometryLocked.IsSet(vertexB)) (vertexA, vertexB) = (vertexB, vertexA);
 
-            var quadric = Factory.VertexErrorQuadrics[vertexA] + Factory.VertexErrorQuadrics[vertexB];
-            var position = Factory.VertexPositionBuffer[vertexA];
-            float error = GeometryLocked.IsSet(vertexA)
-                ? quadric.ComputeError(position)
-                : quadric.SolveOptimalPosition(position, Factory.VertexPositionBuffer[vertexB], out position);
-            float cost = math.max(0f, error) + Factory.ComputeBoneWeightCost(new int2(vertexA, vertexB));
-            bool hasNonFiniteMergeData = !math.isfinite(error) || !math.all(math.isfinite(position)) || !math.isfinite(cost);
+            // If one endpoint is locked, keep it and leave its position unchanged.
+            int survivingGeometryVertex = firstGeometryVertex;
+            int absorbedGeometryVertex = secondGeometryVertex;
+            if (GeometryLocked.IsSet(absorbedGeometryVertex))
+                (survivingGeometryVertex, absorbedGeometryVertex) = (absorbedGeometryVertex, survivingGeometryVertex);
+
+            var combinedQuadric = Factory.VertexErrorQuadrics[survivingGeometryVertex] +
+                Factory.VertexErrorQuadrics[absorbedGeometryVertex];
+            var collapsePosition = Factory.VertexPositionBuffer[survivingGeometryVertex];
+            float quadricError = GeometryLocked.IsSet(survivingGeometryVertex)
+                ? combinedQuadric.ComputeError(collapsePosition)
+                : combinedQuadric.SolveOptimalPosition(
+                    collapsePosition, Factory.VertexPositionBuffer[absorbedGeometryVertex], out collapsePosition);
+            float collapseCost = math.max(0f, quadricError) +
+                Factory.ComputeBoneWeightCost(new int2(survivingGeometryVertex, absorbedGeometryVertex));
+            bool hasNonFiniteMergeData = !math.isfinite(quadricError) ||
+                !math.all(math.isfinite(collapsePosition)) || !math.isfinite(collapseCost);
             if (hasNonFiniteMergeData) return;
+
+            // Keep the raw cost for the error budget. VertexMerge uses the wedge count for priority.
+            // The endpoint versions let the caller reject stale candidates after dequeueing.
             VertexMerges.Enqueue(new VertexMerge
             {
-                VertexAIndex = vertexA, VertexBIndex = vertexB,
-                VertexAVersion = GeometryVersions[vertexA], VertexBVersion = GeometryVersions[vertexB],
-                Position = position, Cost = cost,
-                RemovedVertexCount = CountRemovedVertices(vertexA, vertexB),
+                VertexAIndex = survivingGeometryVertex,
+                VertexBIndex = absorbedGeometryVertex,
+                VertexAVersion = GeometryVersions[survivingGeometryVertex],
+                VertexBVersion = GeometryVersions[absorbedGeometryVertex],
+                Position = collapsePosition,
+                Cost = collapseCost,
+                RemovedVertexCount = CountRemovedVertices(survivingGeometryVertex, absorbedGeometryVertex),
             });
         }
     }
