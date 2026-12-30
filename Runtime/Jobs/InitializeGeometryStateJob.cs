@@ -48,8 +48,7 @@ namespace Meshia.MeshSimplification
             int faceCapacity = Triangles.Length * 3;
             if (GeometryFaces.Capacity < faceCapacity) GeometryFaces.Capacity = faceCapacity;
             GeometryVersions.Resize(count, NativeArrayOptions.ClearMemory);
-            GeometryLocked.Resize(count);
-            GeometryLocked.Clear();
+            GeometryLocked.Resize(count, NativeArrayOptions.ClearMemory);
             BuildGeometry();
             // The ordinary edge list was empty, so its collector left the queue empty.
             var queue = new GeometryMergeQueue
