@@ -254,8 +254,8 @@ namespace Meshia.MeshSimplification
         }
 
         /// <summary>
-        /// Extrapolates attributes from the incident face most parallel to the displacement. Breaks
-        /// ties by triangle index.
+        /// Among triangles containing the wedge, uses the one most parallel to the displacement
+        /// to extrapolate attributes. Breaks ties by triangle index.
         /// </summary>
         void ExtrapolateWedgeAttributes(int wedge, float3 collapsePosition)
         {
@@ -290,8 +290,8 @@ namespace Meshia.MeshSimplification
         }
 
         /// <summary>
-        /// Extrapolates attributes along the incident wedge edge most aligned with the
-        /// displacement. Breaks ties by neighbor wedge index.
+        /// Among edges with the wedge as an endpoint, uses the one most aligned with the displacement
+        /// to extrapolate attributes. Breaks ties by neighbor wedge index.
         /// </summary>
         void ExtrapolateWedgeAttributesAlongEdge(int wedge, float3 collapsePosition)
         {
@@ -404,7 +404,7 @@ namespace Meshia.MeshSimplification
         }
 
         /// <summary>
-        /// Adds all shared vertex indices from faces incident to the given shared vertex.
+        /// Adds all shared vertex indices from triangles containing the given shared vertex.
         /// </summary>
         readonly void AddGeometryFaceVertices(int geometryVertex, NativeHashSet<int> faceGeometryVertices)
         {

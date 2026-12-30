@@ -107,7 +107,7 @@ namespace Meshia.MeshSimplification.Tests
             if (mode >= 1 && mode <= 3 || mode == 5) list.Add(a.yzx);
             if (mode == 0) list.Add(new int3(2,1,6)); // unrelated attached face
             if (mode == 2) list.Add(b.zxy);
-            if (mode == 3) list.Add(new int3(3,4,6)); // real third incident face
+            if (mode == 3) list.Add(new int3(3,4,6)); // distinct third triangle containing the shared edge
             using var triangles = new NativeArray<int3>(list.ToArray(), Allocator.TempJob);
             using var edges = new NativeHashSet<int2>(9, Allocator.TempJob);
             new CollectEdgesJob { Triangles = triangles, Edges = edges }.Execute();

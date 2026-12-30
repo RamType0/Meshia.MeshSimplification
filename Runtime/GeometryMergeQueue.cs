@@ -34,7 +34,7 @@ namespace Meshia.MeshSimplification
             WedgeMatcher.GetGeometryTriangle(Triangles[triangleIndex], GeometryParents.AsArray().AsReadOnlySpan());
 
         /// <summary>Collects the distinct shared geometry vertices adjacent to a vertex.</summary>
-        /// <param name="geometryVertex">Shared geometry vertex whose incident triangles are examined.</param>
+        /// <param name="geometryVertex">Shared geometry vertex used to find the triangles that contain it.</param>
         /// <param name="neighbors">Output set. Its previous contents are cleared.</param>
         public readonly void GetNeighbors(int geometryVertex, NativeHashSet<int> neighbors)
         {
@@ -106,15 +106,15 @@ namespace Meshia.MeshSimplification
             int survivingGeometryVertex, int absorbedGeometryVertex, WedgeMatches wedgeReplacements)
         {
             bool isReplaced = wedgeReplacements.TryGetReplacement(wedge, out _);
-            foreach (int incidentTriangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
+            foreach (int wedgeContainingTriangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
             {
-                var incidentGeometryVertices = GetGeometryTriangle(incidentTriangleIndex);
-                bool incidentTriangleIsRemoved = math.any(incidentGeometryVertices == survivingGeometryVertex) &&
-                    math.any(incidentGeometryVertices == absorbedGeometryVertex);
+                var wedgeContainingTriangleGeometryVertices = GetGeometryTriangle(wedgeContainingTriangleIndex);
+                bool wedgeContainingTriangleIsRemoved = math.any(wedgeContainingTriangleGeometryVertices == survivingGeometryVertex) &&
+                    math.any(wedgeContainingTriangleGeometryVertices == absorbedGeometryVertex);
 
                 // A removed face counts only at the lowest index.
                 // A surviving face keeps this wedge unless the face switches to its replacement.
-                if (incidentTriangleIsRemoved ? incidentTriangleIndex < removedTriangleIndex : !isReplaced)
+                if (wedgeContainingTriangleIsRemoved ? wedgeContainingTriangleIndex < removedTriangleIndex : !isReplaced)
                     return false;
             }
             return true;
@@ -126,11 +126,11 @@ namespace Meshia.MeshSimplification
         /// <returns>Whether any face of the replaced wedge survives the collapse.</returns>
         readonly bool HasSurvivingFace(int replacedWedge, int survivingGeometryVertex)
         {
-            foreach (int incidentTriangleIndex in VertexContainingTriangles.GetValuesForKey(replacedWedge))
+            foreach (int wedgeContainingTriangleIndex in VertexContainingTriangles.GetValuesForKey(replacedWedge))
             {
                 // The replaced wedge is already on the absorbed endpoint.
                 // Its face disappears only if it also contains the surviving endpoint.
-                if (!math.any(GetGeometryTriangle(incidentTriangleIndex) == survivingGeometryVertex)) return true;
+                if (!math.any(GetGeometryTriangle(wedgeContainingTriangleIndex) == survivingGeometryVertex)) return true;
             }
             return false;
         }

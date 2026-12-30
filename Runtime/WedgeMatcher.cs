@@ -30,7 +30,7 @@ namespace Meshia.MeshSimplification
         /// <param name="absorbedGeometryVertex">The shared vertex absorbed by the surviving vertex.</param>
         /// <returns>Zero to two pairs, each ordered as (replaced wedge, replacement wedge).</returns>
         /// <remarks>
-        /// The shared edge must have at most two incident faces. Only those faces can supply
+        /// At most two triangles may contain the shared edge. Only those triangles can supply
         /// pairs. Identical pairs are returned once. Pairs that share only one endpoint
         /// are both omitted.
         /// </remarks>
