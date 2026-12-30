@@ -422,12 +422,19 @@ namespace Meshia.MeshSimplification
         /// </summary>
         void CopyGeometryBoneWeights(int representativeGeometryVertex, int destinationWedge)
         {
-            int boneInfluencesPerVertex = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
-            for (int influenceIndex = 0; influenceIndex < boneInfluencesPerVertex; influenceIndex++)
+            if (representativeGeometryVertex == destinationWedge || VertexBlendIndicesBuffer.Length == 0)
             {
-                VertexBlendIndicesBuffer[destinationWedge * boneInfluencesPerVertex + influenceIndex] = VertexBlendIndicesBuffer[representativeGeometryVertex * boneInfluencesPerVertex + influenceIndex];
-                VertexBlendWeightBuffer[destinationWedge * boneInfluencesPerVertex + influenceIndex] = VertexBlendWeightBuffer[representativeGeometryVertex * boneInfluencesPerVertex + influenceIndex];
+                return;
             }
+
+            int boneInfluencesPerVertex = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
+            int sourceOffset = representativeGeometryVertex * boneInfluencesPerVertex;
+            int destinationOffset = destinationWedge * boneInfluencesPerVertex;
+
+            var blendIndices = VertexBlendIndicesBuffer.AsSpan();
+            var blendWeights = VertexBlendWeightBuffer.AsSpan();
+            blendIndices.Slice(sourceOffset, boneInfluencesPerVertex).CopyTo(blendIndices.Slice(destinationOffset, boneInfluencesPerVertex));
+            blendWeights.Slice(sourceOffset, boneInfluencesPerVertex).CopyTo(blendWeights.Slice(destinationOffset, boneInfluencesPerVertex));
         }
     }
 }
