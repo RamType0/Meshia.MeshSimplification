@@ -10,7 +10,7 @@ namespace Meshia.MeshSimplification
     {
         [ReadOnly] public NativeArray<int3> Triangles;
         [ReadOnly] public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
-        public NativeList<int> GeometryParents;
+        [ReadOnly] public NativeList<int> GeometryParents;
         public NativeList<int> GeometryVersions;
         public NativeBitArray GeometryLocked;
         public NativeParallelMultiHashMap<int, int> GeometryFaces;
@@ -79,8 +79,6 @@ namespace Meshia.MeshSimplification
             for (int wedge = 0; wedge < GeometryParents.Length; wedge++)
             {
                 int vertex = GeometryParents[wedge];
-                while (vertex != GeometryParents[vertex]) vertex = GeometryParents[vertex];
-                GeometryParents[wedge] = vertex;
                 if (vertex != wedge)
                 {
                     VertexErrorQuadrics[vertex] += VertexErrorQuadrics[wedge];
