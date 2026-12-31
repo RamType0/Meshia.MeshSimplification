@@ -92,21 +92,11 @@ namespace Meshia.MeshSimplification
                         incomingReplacedWedgeIndex = replacementPair.x;
                     }
                 }
-                if (isReplacedWedge)
+                if (!WedgeKeepsFaceReference(wedgeIndex, isReplacedWedge, incomingReplacedWedgeIndex,
+                    firstDisappearingTriangleIndex, secondDisappearingTriangleIndex))
                 {
                     removedWedgeCount++;
-                    continue;
                 }
-                if (HasFaceOutsideEdge(wedgeIndex, firstDisappearingTriangleIndex, secondDisappearingTriangleIndex))
-                {
-                    continue;
-                }
-                if (incomingReplacedWedgeIndex >= 0 &&
-                    HasFaceOutsideEdge(incomingReplacedWedgeIndex, firstDisappearingTriangleIndex, secondDisappearingTriangleIndex))
-                {
-                    continue;
-                }
-                removedWedgeCount++;
             }
             return removedWedgeCount;
         }
@@ -171,6 +161,28 @@ namespace Meshia.MeshSimplification
                 }
             }
             return true;
+        }
+
+        /// <summary>Checks whether a face will still reference this wedge after the collapse.</summary>
+        readonly bool WedgeKeepsFaceReference(int wedgeIndex, bool isReplacedWedge, int incomingReplacedWedgeIndex,
+            int firstDisappearingTriangleIndex, int secondDisappearingTriangleIndex)
+        {
+            // A replaced wedge gives up all of its references to its replacement.
+            if (isReplacedWedge)
+            {
+                return false;
+            }
+
+            bool keepsExistingFace = HasFaceOutsideEdge(
+                wedgeIndex, firstDisappearingTriangleIndex, secondDisappearingTriangleIndex);
+            if (keepsExistingFace)
+            {
+                return true;
+            }
+
+            // A wedge with no remaining faces of its own can inherit one from the replaced wedge.
+            return incomingReplacedWedgeIndex >= 0 && HasFaceOutsideEdge(
+                incomingReplacedWedgeIndex, firstDisappearingTriangleIndex, secondDisappearingTriangleIndex);
         }
 
         /// <summary>Checks whether the wedge has a face outside the disappearing edge faces.</summary>
