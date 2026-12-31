@@ -77,21 +77,12 @@ namespace Meshia.MeshSimplification
 
             int firstDisappearingTriangleIndex = disappearingTriangleIndices[0];
             int secondDisappearingTriangleIndex = disappearingTriangleIndices.Length == 2 ? disappearingTriangleIndices[1] : -1;
+            var wedgeMatches = new WedgeMatches(wedgeReplacements);
             int removedWedgeCount = 0;
             for (int wedgeListIndex = 0; wedgeListIndex < wedgesOnDisappearingTriangles.Length; wedgeListIndex++)
             {
                 int wedgeIndex = wedgesOnDisappearingTriangles[wedgeListIndex];
-                bool isReplacedWedge = false;
-                int incomingReplacedWedgeIndex = -1;
-                for (int replacementIndex = 0; replacementIndex < wedgeReplacements.Length; replacementIndex++)
-                {
-                    var replacementPair = wedgeReplacements[replacementIndex];
-                    isReplacedWedge |= replacementPair.x == wedgeIndex;
-                    if (replacementPair.y == wedgeIndex)
-                    {
-                        incomingReplacedWedgeIndex = replacementPair.x;
-                    }
-                }
+                FindWedgeReplacementRoles(wedgeIndex, in wedgeMatches, out bool isReplacedWedge, out int incomingReplacedWedgeIndex);
                 if (!WedgeKeepsFaceReference(wedgeIndex, isReplacedWedge, incomingReplacedWedgeIndex,
                     firstDisappearingTriangleIndex, secondDisappearingTriangleIndex))
                 {
@@ -163,6 +154,23 @@ namespace Meshia.MeshSimplification
             return true;
         }
 
+        /// <summary>Finds whether the wedge is replaced and which replaced wedge, if any, transfers faces to it.</summary>
+        static void FindWedgeReplacementRoles(int wedgeIndex, in WedgeMatches wedgeReplacements,
+            out bool isReplacedWedge, out int incomingReplacedWedgeIndex)
+        {
+            isReplacedWedge = false;
+            incomingReplacedWedgeIndex = -1;
+            for (int replacementIndex = 0; replacementIndex < wedgeReplacements.Count; replacementIndex++)
+            {
+                var replacementPair = wedgeReplacements[replacementIndex];
+                isReplacedWedge |= replacementPair.x == wedgeIndex;
+                if (replacementPair.y == wedgeIndex)
+                {
+                    incomingReplacedWedgeIndex = replacementPair.x;
+                }
+            }
+        }
+
         /// <summary>Checks whether a face will still reference this wedge after the collapse.</summary>
         readonly bool WedgeKeepsFaceReference(int wedgeIndex, bool isReplacedWedge, int incomingReplacedWedgeIndex,
             int firstDisappearingTriangleIndex, int secondDisappearingTriangleIndex)
@@ -196,42 +204,37 @@ namespace Meshia.MeshSimplification
             return false;
         }
 
+        /// <summary>Counts wedges that lose every face reference without assuming at most two disappearing triangles.</summary>
         readonly int CountBaseline(int survivingGeometryVertex, int absorbedGeometryVertex)
         {
             var wedgeMatcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
                 GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
             var wedgeReplacements = wedgeMatcher.FindWedgeReplacements(survivingGeometryVertex, absorbedGeometryVertex);
             int removedWedgeCount = 0;
-            foreach (int removedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
+            foreach (int disappearingTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
-                // Only faces containing both endpoints disappear.
-                if (math.all(GetGeometryTriangle(removedTriangleIndex) != survivingGeometryVertex))
+                // Only triangles containing both endpoints disappear.
+                if (math.all(GetGeometryTriangle(disappearingTriangleIndex) != survivingGeometryVertex))
                 {
                     continue;
                 }
-                var triangleWedges = Triangles[removedTriangleIndex];
+
+                var triangleWedgeIndices = Triangles[disappearingTriangleIndex];
                 for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
-                    int wedge = triangleWedges[cornerIndex];
-                    if (!LosesAllExistingFacesOnFirstRemovedFace(
-                        wedge, removedTriangleIndex, survivingGeometryVertex, absorbedGeometryVertex, wedgeReplacements))
+                    int wedgeIndex = triangleWedgeIndices[cornerIndex];
+                    FindWedgeReplacementRoles(wedgeIndex, in wedgeReplacements,
+                        out bool isReplacedWedge, out int incomingReplacedWedgeIndex);
+                    if (!CanCountWedgeOnDisappearingTriangle(wedgeIndex, disappearingTriangleIndex, isReplacedWedge,
+                        survivingGeometryVertex, absorbedGeometryVertex))
                     {
                         continue;
                     }
 
-                    // A replacement wedge can stay alive through faces transferred from the replaced wedge.
-                    bool gainsSurvivingFaces = false;
-                    for (int replacementIndex = 0; replacementIndex < wedgeReplacements.Count; replacementIndex++)
-                    {
-                        var replacementPair = wedgeReplacements[replacementIndex];
-                        if (replacementPair.y != wedge)
-                        {
-                            continue;
-                        }
-                        gainsSurvivingFaces = HasSurvivingFace(replacementPair.x, survivingGeometryVertex);
-                        break;
-                    }
-                    if (!gainsSurvivingFaces)
+                    // A wedge can stay referenced by inheriting a surviving face from its replacement source.
+                    bool inheritsSurvivingFace = incomingReplacedWedgeIndex >= 0 &&
+                        ReplacedWedgeHasSurvivingFace(incomingReplacedWedgeIndex, survivingGeometryVertex);
+                    if (!inheritsSurvivingFace)
                     {
                         removedWedgeCount++;
                     }
@@ -241,29 +244,28 @@ namespace Meshia.MeshSimplification
         }
 
         /// <summary>
-        /// Checks whether a wedge loses all of its current face references and this is its
-        /// lowest-index disappearing face. This gives each counted wedge exactly one face.
+        /// Checks that the wedge keeps none of its current face references and that this is its
+        /// lowest-index disappearing triangle, so it is not counted on multiple triangles.
         /// </summary>
-        /// <param name="wedge">Wedge whose current face references are checked.</param>
-        /// <param name="removedTriangleIndex">Index of the disappearing triangle being counted.</param>
-        /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
-        /// <param name="absorbedGeometryVertex">Shared geometry vertex that is absorbed.</param>
-        /// <param name="wedgeReplacements">One-to-one wedge replacements for this collapse.</param>
-        /// <returns>Whether this triangle can count the loss of the wedge's current references.</returns>
-        readonly bool LosesAllExistingFacesOnFirstRemovedFace(int wedge, int removedTriangleIndex,
-            int survivingGeometryVertex, int absorbedGeometryVertex, WedgeMatches wedgeReplacements)
+        readonly bool CanCountWedgeOnDisappearingTriangle(int wedgeIndex, int disappearingTriangleIndex,
+            bool isReplacedWedge, int survivingGeometryVertex, int absorbedGeometryVertex)
         {
-            bool isReplaced = wedgeReplacements.TryGetReplacement(wedge, out _);
-            foreach (int wedgeContainingTriangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
+            foreach (int containingTriangleIndex in VertexContainingTriangles.GetValuesForKey(wedgeIndex))
             {
-                var wedgeContainingTriangleGeometryVertices = GetGeometryTriangle(wedgeContainingTriangleIndex);
-                bool wedgeContainingTriangleIsRemoved = math.any(wedgeContainingTriangleGeometryVertices == survivingGeometryVertex) &&
-                    math.any(wedgeContainingTriangleGeometryVertices == absorbedGeometryVertex);
+                var triangleGeometryVertices = GetGeometryTriangle(containingTriangleIndex);
+                bool triangleDisappears = math.any(triangleGeometryVertices == survivingGeometryVertex) &&
+                    math.any(triangleGeometryVertices == absorbedGeometryVertex);
 
-                // A removed face counts only at the lowest index.
-                // A surviving face keeps this wedge unless the face switches to its replacement.
-                if (wedgeContainingTriangleIsRemoved ? wedgeContainingTriangleIndex < removedTriangleIndex : !isReplaced)
+                if (triangleDisappears)
                 {
+                    if (containingTriangleIndex < disappearingTriangleIndex)
+                    {
+                        return false;
+                    }
+                }
+                else if (!isReplacedWedge)
+                {
+                    // A surviving triangle keeps this wedge unless it switches to a replacement.
                     return false;
                 }
             }
@@ -271,16 +273,13 @@ namespace Meshia.MeshSimplification
         }
 
         /// <summary>Checks whether a replaced wedge can transfer a surviving face to its replacement.</summary>
-        /// <param name="replacedWedge">Wedge on the absorbed endpoint.</param>
-        /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
-        /// <returns>Whether any face of the replaced wedge survives the collapse.</returns>
-        readonly bool HasSurvivingFace(int replacedWedge, int survivingGeometryVertex)
+        readonly bool ReplacedWedgeHasSurvivingFace(int replacedWedgeIndex, int survivingGeometryVertex)
         {
-            foreach (int wedgeContainingTriangleIndex in VertexContainingTriangles.GetValuesForKey(replacedWedge))
+            foreach (int containingTriangleIndex in VertexContainingTriangles.GetValuesForKey(replacedWedgeIndex))
             {
                 // The replaced wedge is already on the absorbed endpoint.
-                // Its face disappears only if it also contains the surviving endpoint.
-                if (math.all(GetGeometryTriangle(wedgeContainingTriangleIndex) != survivingGeometryVertex))
+                // Its triangle disappears only if it also contains the surviving endpoint.
+                if (math.all(GetGeometryTriangle(containingTriangleIndex) != survivingGeometryVertex))
                 {
                     return true;
                 }
