@@ -2,10 +2,26 @@ using System;
 using Unity.Mathematics;
 namespace Meshia.MeshSimplification
 {
+    /// <summary>A vertex index paired with its version when the candidate was created.</summary>
+    readonly struct VersionedVertex
+    {
+        public readonly int Index;
+        public readonly int Version;
+
+        /// <summary>Stores the index and its version in the caller's vertex space.</summary>
+        public VersionedVertex(int index, int version)
+        {
+            Index = index;
+            Version = version;
+        }
+
+        /// <summary>Checks whether this snapshot matches the current version of the same vertex.</summary>
+        public bool IsCurrent(int currentVersion) => Version == currentVersion;
+    }
+
     struct VertexMerge : IComparable<VertexMerge>
     {
-        public int VertexAIndex, VertexBIndex;
-        public int VertexAVersion, VertexBVersion;
+        public VersionedVertex VertexA, VertexB;
         public float3 Position;
         public float Cost;
         public float Priority;

@@ -107,9 +107,9 @@ namespace Meshia.MeshSimplification
         /// </summary>
         readonly bool IsValidGeometryMerge(VertexMerge merge, in GeometryTopologyScratch topology)
         {
-            int survivingGeometryVertex = merge.VertexAIndex, absorbedGeometryVertex = merge.VertexBIndex;
-            bool mergeIsStaleOrAbsorbedVertexIsLocked = GeometryVersions[survivingGeometryVertex] != merge.VertexAVersion ||
-                GeometryVersions[absorbedGeometryVertex] != merge.VertexBVersion ||
+            int survivingGeometryVertex = merge.VertexA.Index, absorbedGeometryVertex = merge.VertexB.Index;
+            bool mergeIsStaleOrAbsorbedVertexIsLocked = !merge.VertexA.IsCurrent(GeometryVersions[survivingGeometryVertex]) ||
+                !merge.VertexB.IsCurrent(GeometryVersions[absorbedGeometryVertex]) ||
                     GeometryLocked.IsSet(absorbedGeometryVertex);
             if (mergeIsStaleOrAbsorbedVertexIsLocked)
             {
@@ -261,7 +261,7 @@ namespace Meshia.MeshSimplification
         /// </summary>
         void ApplyGeometryMerge(VertexMerge merge)
         {
-            int survivingGeometryVertex = merge.VertexAIndex, absorbedGeometryVertex = merge.VertexBIndex;
+            int survivingGeometryVertex = merge.VertexA.Index, absorbedGeometryVertex = merge.VertexB.Index;
             using var absorbedFaceIndices = new UnsafeList<int>(16, Allocator.Temp);
             using var wedgesWithRemovedReferences = new NativeHashSet<int>(16, Allocator.Temp);
             using var survivingWedges = new NativeHashSet<int>(16, Allocator.Temp);

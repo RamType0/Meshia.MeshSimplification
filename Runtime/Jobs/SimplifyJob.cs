@@ -193,8 +193,8 @@ namespace Meshia.MeshSimplification
             for (int i = 0; i < deferred.Length; i++)
             {
                 var merge = deferred[i];
-                bool isCurrent = GeometryVersions[merge.VertexAIndex] == merge.VertexAVersion &&
-                    GeometryVersions[merge.VertexBIndex] == merge.VertexBVersion;
+                bool isCurrent = merge.VertexA.IsCurrent(GeometryVersions[merge.VertexA.Index]) &&
+                    merge.VertexB.IsCurrent(GeometryVersions[merge.VertexB.Index]);
                 if (isCurrent) VertexMerges.Enqueue(merge);
             }
         }
@@ -216,8 +216,8 @@ namespace Meshia.MeshSimplification
 
         readonly bool IsValidSingleMerge(VertexMerge merge)
         {
-            var vertexA = merge.VertexAIndex;
-            var vertexB = merge.VertexBIndex;
+            var vertexA = merge.VertexA.Index;
+            var vertexB = merge.VertexB.Index;
             bool versionCheck = HasValidVersion(merge);
             if (!versionCheck)
             {
@@ -236,7 +236,7 @@ namespace Meshia.MeshSimplification
 
         private readonly bool HasValidVersion(VertexMerge merge)
         {
-            return merge.VertexAVersion == VertexVersions[merge.VertexAIndex] & merge.VertexBVersion == VertexVersions[merge.VertexBIndex];
+            return merge.VertexA.IsCurrent(VertexVersions[merge.VertexA.Index]) & merge.VertexB.IsCurrent(VertexVersions[merge.VertexB.Index]);
         }
 
         readonly bool WillMakeContainingTriangleFlipped(VertexMerge merge, int vertex, int opponentVertex)
@@ -312,8 +312,8 @@ namespace Meshia.MeshSimplification
             using (ProfilerMarkers.ApplySingleMerge.Auto())
             {
 
-                var vertexA = merge.VertexAIndex;
-                var vertexB = merge.VertexBIndex;
+                var vertexA = merge.VertexA.Index;
+                var vertexB = merge.VertexB.Index;
 
                 var vertexAIsBorderEdge = VertexIsBorderEdgeBits.IsSet(vertexA);
                 var vertexBIsBorderEdge = VertexIsBorderEdgeBits.IsSet(vertexB);
@@ -490,8 +490,8 @@ namespace Meshia.MeshSimplification
 
         void EnqueueCandidate(VertexMerge merge)
         {
-            merge.VertexAVersion = VertexVersions[merge.VertexAIndex];
-            merge.VertexBVersion = VertexVersions[merge.VertexBIndex];
+            merge.VertexA = new VersionedVertex(merge.VertexA.Index, VertexVersions[merge.VertexA.Index]);
+            merge.VertexB = new VersionedVertex(merge.VertexB.Index, VertexVersions[merge.VertexB.Index]);
             VertexMerges.Enqueue(merge);
         }
 

@@ -289,10 +289,8 @@ namespace Meshia.MeshSimplification
             // The endpoint versions let the caller reject stale candidates after dequeueing.
             var merge = new VertexMerge
             {
-                VertexAIndex = survivingGeometryVertex,
-                VertexBIndex = absorbedGeometryVertex,
-                VertexAVersion = GeometryVersions[survivingGeometryVertex],
-                VertexBVersion = GeometryVersions[absorbedGeometryVertex],
+                VertexA = new VersionedVertex(survivingGeometryVertex, GeometryVersions[survivingGeometryVertex]),
+                VertexB = new VersionedVertex(absorbedGeometryVertex, GeometryVersions[absorbedGeometryVertex]),
                 Position = collapsePosition,
             };
             merge.SetCost(collapseCost, CountRemovedVertices(survivingGeometryVertex, absorbedGeometryVertex));
