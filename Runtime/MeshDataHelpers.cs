@@ -16,9 +16,9 @@ namespace Meshia.MeshSimplification
         public static bool HasRepeatedTriangleVertex(int3 triangle) =>
             (triangle.x == triangle.y) | (triangle.y == triangle.z) | (triangle.z == triangle.x);
 
-        /// <summary>Gets the corner index of a vertex known to be in the triangle.</summary>
-        public static int GetTriangleCornerIndex(int3 triangle, int vertex) =>
-            triangle.x == vertex ? 0 : triangle.y == vertex ? 1 : 2;
+        /// <summary>Returns the first component index matching the value, or -1 if none matches.</summary>
+        public static int IndexOf(this int3 vector, int value) =>
+            vector.x == value ? 0 : vector.y == value ? 1 : vector.z == value ? 2 : -1;
 
         [return: AssumeRange(0, int.MaxValue)]
         public static int GetIndexCount(this Mesh.MeshData mesh)

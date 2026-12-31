@@ -80,8 +80,8 @@ namespace Meshia.MeshSimplification
                     return CountBaseline(survivingGeometryVertex, absorbedGeometryVertex);
                 }
                 edgeFaces.Add(triangleIndex);
-                var pair = new int2(wedges[MeshDataHelpers.GetTriangleCornerIndex(geometry, absorbedGeometryVertex)],
-                    wedges[MeshDataHelpers.GetTriangleCornerIndex(geometry, survivingGeometryVertex)]);
+                var pair = new int2(wedges[geometry.IndexOf(absorbedGeometryVertex)],
+                    wedges[geometry.IndexOf(survivingGeometryVertex)]);
                 if (edgeFaces.Length == 1)
                 {
                     pairs.Add(pair);

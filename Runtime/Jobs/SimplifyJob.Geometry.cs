@@ -69,7 +69,7 @@ namespace Meshia.MeshSimplification
                 {
                     return false;
                 }
-                int centerCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, geometryVertex);
+                int centerCornerIndex = geometryTriangle.IndexOf(geometryVertex);
                 bool hasRepeatedEdgeDirection = !TryRecordGeometryEdgeDirection(
                     edgeDirectionsByNeighbor, geometryTriangle[(centerCornerIndex + 1) % 3], GeometryEdgeDirections.FromCenter) ||
                     !TryRecordGeometryEdgeDirection(
@@ -215,7 +215,7 @@ namespace Meshia.MeshSimplification
                 {
                     continue;
                 }
-                int absorbedCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(absorbedGeometryTriangle, absorbedGeometryVertex);
+                int absorbedCornerIndex = absorbedGeometryTriangle.IndexOf(absorbedGeometryVertex);
                 int firstLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 1) % 3], secondLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 2) % 3];
                 if (!survivingVertexEdgeDirections.ContainsKey(firstLinkVertex) ||
                     !survivingVertexEdgeDirections.ContainsKey(secondLinkVertex))
@@ -249,7 +249,7 @@ namespace Meshia.MeshSimplification
                 {
                     continue;
                 }
-                int movingCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, movingGeometryVertex);
+                int movingCornerIndex = geometryTriangle.IndexOf(movingGeometryVertex);
                 if (!IsTriangleNormalValid(triangleIndex, collapsePosition,
                     VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 1) % 3]], VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 2) % 3]]))
                 {
@@ -340,7 +340,7 @@ namespace Meshia.MeshSimplification
                     DiscardTriangle(triangleIndex);
                     continue;
                 }
-                int absorbedCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, absorbedGeometryVertex);
+                int absorbedCornerIndex = geometryTriangle.IndexOf(absorbedGeometryVertex);
                 int replacedWedge = triangleWedges[absorbedCornerIndex];
                 if (wedgeReplacements.TryGetReplacement(replacedWedge, out int replacementWedge))
                 {
@@ -439,7 +439,7 @@ namespace Meshia.MeshSimplification
             foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
             {
                 var triangleWedges = Triangles[triangleIndex];
-                int wedgeCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(triangleWedges, wedge);
+                int wedgeCornerIndex = triangleWedges.IndexOf(wedge);
                 int firstOtherCornerIndex = (wedgeCornerIndex + 1) % 3, secondOtherCornerIndex = (wedgeCornerIndex + 2) % 3;
                 var firstEdge = VertexPositionBuffer[triangleWedges[firstOtherCornerIndex]] - wedgePosition;
                 var secondEdge = VertexPositionBuffer[triangleWedges[secondOtherCornerIndex]] - wedgePosition;
