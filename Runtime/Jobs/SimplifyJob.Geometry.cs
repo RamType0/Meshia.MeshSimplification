@@ -169,29 +169,17 @@ namespace Meshia.MeshSimplification
             {
                 return false;
             }
-            int survivingBoundaryEdgeCount = 0, absorbedBoundaryEdgeCount = 0, sharedNeighborCount = 0;
+            int sharedNeighborCount = 0;
             foreach (var entry in survivingVertexEdgeDirections)
             {
-                // An interior edge has both direction bits set.
-                if (entry.Value != GeometryEdgeDirections.Both)
-                {
-                    survivingBoundaryEdgeCount++;
-                }
                 if (absorbedVertexEdgeDirections.ContainsKey(entry.Key))
                 {
                     sharedNeighborCount++;
                 }
             }
-            foreach (var entry in absorbedVertexEdgeDirections)
-                if (entry.Value != GeometryEdgeDirections.Both)
-                {
-                    absorbedBoundaryEdgeCount++;
-                }
             bool isInteriorEdge = collapseEdgeDirections == GeometryEdgeDirections.Both;
-            bool joinsBoundaryVerticesAcrossInterior = isInteriorEdge &&
-                survivingBoundaryEdgeCount != 0 && absorbedBoundaryEdgeCount != 0;
             bool hasUnexpectedSharedNeighborCount = sharedNeighborCount != (isInteriorEdge ? 2 : 1);
-            if (joinsBoundaryVerticesAcrossInterior || hasUnexpectedSharedNeighborCount)
+            if (hasUnexpectedSharedNeighborCount)
             {
                 return false;
             }
