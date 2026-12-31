@@ -759,6 +759,7 @@ namespace Meshia.MeshSimplification
                 var mergedBlendWeights = vertexBlendWeights.Slice(vertexA * dimension, dimension);
                 var mergedBlendIndices = vertexBlendIndices.Slice(vertexA * dimension, dimension);
 
+                var mergedBlendWeightSum = 0f;
                 for (int mergedBlendWeightIndex = 0; mergedBlendWeightIndex < dimension; mergedBlendWeightIndex++)
                 {
                     var maxBlendWeightIndex = 0;
@@ -775,14 +776,9 @@ namespace Meshia.MeshSimplification
                     }
                     mergedBlendWeights[mergedBlendWeightIndex] = maxBlendWeight;
                     mergedBlendIndices[mergedBlendWeightIndex] = blendIndicesAB[maxBlendWeightIndex];
+                    mergedBlendWeightSum += maxBlendWeight;
 
                     blendWeightsAB[maxBlendWeightIndex] = float.NegativeInfinity;
-                }
-
-                var mergedBlendWeightSum = 0f;
-                foreach (var weight in mergedBlendWeights)
-                {
-                    mergedBlendWeightSum += weight;
                 }
 
                 if (mergedBlendWeightSum > 0f)
