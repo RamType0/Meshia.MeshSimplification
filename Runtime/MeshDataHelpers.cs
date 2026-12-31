@@ -12,6 +12,10 @@ namespace Meshia.MeshSimplification
     internal static class MeshDataHelpers
     {
 
+        /// <summary>Gets the corner index of a vertex known to be in the triangle.</summary>
+        public static int GetTriangleCornerIndex(int3 triangle, int vertex) =>
+            triangle.x == vertex ? 0 : triangle.y == vertex ? 1 : 2;
+
         [return: AssumeRange(0, int.MaxValue)]
         public static int GetIndexCount(this Mesh.MeshData mesh)
         {

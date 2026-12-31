@@ -64,7 +64,7 @@ namespace Meshia.MeshSimplification
                 bool hasRepeatedVertex = geometryTriangle.x == geometryTriangle.y ||
                     geometryTriangle.y == geometryTriangle.z || geometryTriangle.z == geometryTriangle.x;
                 if (hasRepeatedVertex) return false;
-                int centerCornerIndex = geometryTriangle.x == geometryVertex ? 0 : geometryTriangle.y == geometryVertex ? 1 : 2;
+                int centerCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, geometryVertex);
                 bool hasRepeatedEdgeDirection = !TryRecordGeometryEdgeDirection(
                     edgeDirectionsByNeighbor, geometryTriangle[(centerCornerIndex + 1) % 3], GeometryEdgeDirections.FromCenter) ||
                     !TryRecordGeometryEdgeDirection(
@@ -100,6 +100,14 @@ namespace Meshia.MeshSimplification
                 GeometryVersions[absorbedGeometryVertex] != merge.VertexBVersion ||
                     GeometryLocked.IsSet(absorbedGeometryVertex);
             if (mergeIsStaleOrAbsorbedVertexIsLocked) return false;
+            return IsGeometryMergeTopologyValid(survivingGeometryVertex, absorbedGeometryVertex) &&
+                   GeometryNormalsValid(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) &&
+                   GeometryNormalsValid(absorbedGeometryVertex, survivingGeometryVertex, merge.Position);
+        }
+
+        /// <summary>Checks that the edge collapse preserves the local mesh connectivity.</summary>
+        readonly bool IsGeometryMergeTopologyValid(int survivingGeometryVertex, int absorbedGeometryVertex)
+        {
             using var survivingVertexEdgeDirections = new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp);
             using var absorbedVertexEdgeDirections = new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp);
             bool hasInvalidEndpointEdgeDirections = !GeometryFaces.ContainsKey(survivingGeometryVertex) ||
@@ -123,13 +131,21 @@ namespace Meshia.MeshSimplification
             bool hasUnexpectedSharedNeighborCount = sharedNeighborCount != (isInteriorEdge ? 2 : 1);
             if (joinsBoundaryVerticesAcrossInterior || hasUnexpectedSharedNeighborCount) return false;
 
+            return !HasSharedGeometryLinkEdge(
+                survivingGeometryVertex, absorbedGeometryVertex, survivingVertexEdgeDirections);
+        }
+
+        /// <summary>Checks whether the endpoints share an edge opposite them in their triangles.</summary>
+        readonly bool HasSharedGeometryLinkEdge(int survivingGeometryVertex, int absorbedGeometryVertex,
+            NativeHashMap<int, GeometryEdgeDirections> survivingVertexEdgeDirections)
+        {
             // The full link condition also excludes a shared *edge* of the links
             // (e.g. collapsing an edge of a tetrahedron).
             foreach (int absorbedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
                 var absorbedGeometryTriangle = GeometryTriangle(absorbedTriangleIndex);
                 if (math.any(absorbedGeometryTriangle == survivingGeometryVertex)) continue;
-                int absorbedCornerIndex = absorbedGeometryTriangle.x == absorbedGeometryVertex ? 0 : absorbedGeometryTriangle.y == absorbedGeometryVertex ? 1 : 2;
+                int absorbedCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(absorbedGeometryTriangle, absorbedGeometryVertex);
                 int firstLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 1) % 3], secondLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 2) % 3];
                 if (!survivingVertexEdgeDirections.ContainsKey(firstLinkVertex) ||
                     !survivingVertexEdgeDirections.ContainsKey(secondLinkVertex)) continue;
@@ -138,11 +154,10 @@ namespace Meshia.MeshSimplification
                     var survivingGeometryTriangle = GeometryTriangle(survivingTriangleIndex);
                     bool sharesLinkEdge = math.any(survivingGeometryTriangle == firstLinkVertex) &&
                         math.any(survivingGeometryTriangle == secondLinkVertex);
-                    if (sharesLinkEdge) return false;
+                    if (sharesLinkEdge) return true;
                 }
             }
-            return GeometryNormalsValid(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) &&
-                   GeometryNormalsValid(absorbedGeometryVertex, survivingGeometryVertex, merge.Position);
+            return false;
         }
 
         /// <summary>
@@ -155,7 +170,7 @@ namespace Meshia.MeshSimplification
             {
                 var geometryTriangle = GeometryTriangle(triangleIndex);
                 if (math.any(geometryTriangle == otherGeometryVertex)) continue;
-                int movingCornerIndex = geometryTriangle.x == movingGeometryVertex ? 0 : geometryTriangle.y == movingGeometryVertex ? 1 : 2;
+                int movingCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, movingGeometryVertex);
                 if (!IsTriangleNormalValid(triangleIndex, collapsePosition,
                     VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 1) % 3]], VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 2) % 3]]))
                     return false;
@@ -179,10 +194,29 @@ namespace Meshia.MeshSimplification
             foreach (int triangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
                 absorbedFaceIndices.Add(triangleIndex);
 
+            InterpolateGeometryMergeAttributes(survivingGeometryVertex, absorbedGeometryVertex, merge.Position, wedgeReplacements);
+            UpdateGeometryMergeFaces(survivingGeometryVertex, absorbedGeometryVertex, absorbedFaceIndices,
+                wedgeReplacements, wedgesWithRemovedReferences);
+            CollectSurvivingGeometryWedges(survivingGeometryVertex, absorbedGeometryVertex, survivingWedges);
+
+            // Use the updated face references, but keep the old positions until all extrapolation is done.
+            ExtrapolateSurvivingGeometryWedges(survivingWedges, wedgeReplacements, merge.Position);
+            UpdateSurvivingGeometryWedges(survivingGeometryVertex, survivingWedges, merge.Position);
+            foreach (int wedge in wedgesWithRemovedReferences)
+                if (!VertexContainingTriangles.ContainsKey(wedge)) DiscardVertex(wedge);
+
+            UpdateMergedGeometryState(survivingGeometryVertex, absorbedGeometryVertex, merge.Position);
+            RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences);
+        }
+
+        /// <summary>Interpolates matched wedge attributes and shared bone weights before changing faces.</summary>
+        void InterpolateGeometryMergeAttributes(int survivingGeometryVertex, int absorbedGeometryVertex,
+            float3 collapsePosition, WedgeMatches wedgeReplacements)
+        {
             // Interpolate matched wedges while the original faces are still available.
-            var survivingPositionChanged = merge.Position != VertexPositionBuffer[survivingGeometryVertex];
+            var survivingPositionChanged = collapsePosition != VertexPositionBuffer[survivingGeometryVertex];
             float edgeLengthSquared = math.lengthsq(VertexPositionBuffer[absorbedGeometryVertex] - VertexPositionBuffer[survivingGeometryVertex]);
-            float edgeLerpFactor = edgeLengthSquared > 0f ? ComputeLerpFactor(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) : 0f;
+            float edgeLerpFactor = edgeLengthSquared > 0f ? ComputeLerpFactor(survivingGeometryVertex, absorbedGeometryVertex, collapsePosition) : 0f;
             bool canUpdateSurvivingAttributes = !GeometryLocked.IsSet(survivingGeometryVertex);
             bool needsWedgeInterpolation = canUpdateSurvivingAttributes && (math.any(survivingPositionChanged) ||
                 edgeLerpFactor != 0f);
@@ -191,14 +225,19 @@ namespace Meshia.MeshSimplification
                 for (int cornerIndex = 0; cornerIndex < wedgeReplacements.Count; cornerIndex++)
                 {
                     var replacementPair = wedgeReplacements[cornerIndex];
-                    MergeVertexAttributeData(replacementPair.y, replacementPair.x, merge.Position, geometryOwnsDeformation: true);
+                    MergeVertexAttributeData(replacementPair.y, replacementPair.x, collapsePosition, geometryOwnsDeformation: true);
                 }
             }
             // Update bone weights once at the shared vertex, then copy them to its wedges.
             bool needsBoneWeightInterpolation = canUpdateSurvivingAttributes && edgeLerpFactor > 0f;
             if (needsBoneWeightInterpolation)
                 MergeBlendWeightAndIndices(survivingGeometryVertex, absorbedGeometryVertex, edgeLerpFactor);
+        }
 
+        /// <summary>Removes faces on the collapsed edge and transfers the remaining faces to the surviving vertex.</summary>
+        void UpdateGeometryMergeFaces(int survivingGeometryVertex, int absorbedGeometryVertex, UnsafeList<int> absorbedFaceIndices,
+            WedgeMatches wedgeReplacements, NativeHashSet<int> wedgesWithRemovedReferences)
+        {
             // Remove faces on the collapsed edge. Transfer the other faces to the surviving vertex.
             foreach (int triangleIndex in absorbedFaceIndices)
             {
@@ -215,7 +254,7 @@ namespace Meshia.MeshSimplification
                     DiscardTriangle(triangleIndex);
                     continue;
                 }
-                int absorbedCornerIndex = geometryTriangle.x == absorbedGeometryVertex ? 0 : geometryTriangle.y == absorbedGeometryVertex ? 1 : 2;
+                int absorbedCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, absorbedGeometryVertex);
                 int replacedWedge = triangleWedges[absorbedCornerIndex];
                 if (wedgeReplacements.TryGetReplacement(replacedWedge, out int replacementWedge))
                 {
@@ -227,7 +266,12 @@ namespace Meshia.MeshSimplification
                 }
                 GeometryFaces.Add(survivingGeometryVertex, triangleIndex);
             }
+        }
 
+        /// <summary>Collects wedges at either endpoint that are still referenced after the face update.</summary>
+        readonly void CollectSurvivingGeometryWedges(int survivingGeometryVertex, int absorbedGeometryVertex,
+            NativeHashSet<int> survivingWedges)
+        {
             foreach (int triangleIndex in GeometryFaces.GetValuesForKey(survivingGeometryVertex))
             {
                 var triangleWedges = Triangles[triangleIndex];
@@ -240,32 +284,44 @@ namespace Meshia.MeshSimplification
                     survivingWedges.Add(wedge);
                 }
             }
+        }
+
+        /// <summary>Extrapolates attributes for surviving wedges not handled by the matched pairs.</summary>
+        void ExtrapolateSurvivingGeometryWedges(NativeHashSet<int> survivingWedges, WedgeMatches wedgeReplacements,
+            float3 collapsePosition)
+        {
             // Extrapolate wedges not handled by the matched pairs. Use pre-move positions.
             foreach (int wedge in survivingWedges)
             {
                 if (wedgeReplacements.IsReplacementWedge(wedge)) continue;
 
                 if (Options.UseBarycentricCoordinateInterpolation)
-                    ExtrapolateWedgeAttributes(wedge, merge.Position);
+                    ExtrapolateWedgeAttributes(wedge, collapsePosition);
                 else
-                    ExtrapolateWedgeAttributesAlongEdge(wedge, merge.Position);
+                    ExtrapolateWedgeAttributesAlongEdge(wedge, collapsePosition);
             }
+        }
+
+        /// <summary>Applies the shared parent, position, and bone weights to the surviving wedges.</summary>
+        void UpdateSurvivingGeometryWedges(int survivingGeometryVertex, NativeHashSet<int> survivingWedges, float3 collapsePosition)
+        {
             foreach (int wedge in survivingWedges)
             {
                 GeometryParents[wedge] = survivingGeometryVertex;
-                VertexPositionBuffer[wedge] = merge.Position;
+                VertexPositionBuffer[wedge] = collapsePosition;
                 CopyGeometryBoneWeights(survivingGeometryVertex, wedge);
             }
-            foreach (int wedge in wedgesWithRemovedReferences)
-                if (!VertexContainingTriangles.ContainsKey(wedge)) DiscardVertex(wedge);
+        }
 
-            VertexPositionBuffer[survivingGeometryVertex] = merge.Position;
+        /// <summary>Updates the representative state after face and wedge references have been changed.</summary>
+        void UpdateMergedGeometryState(int survivingGeometryVertex, int absorbedGeometryVertex, float3 collapsePosition)
+        {
+            VertexPositionBuffer[survivingGeometryVertex] = collapsePosition;
             GeometryParents[absorbedGeometryVertex] = survivingGeometryVertex;
             GeometryFaces.Remove(absorbedGeometryVertex);
             VertexErrorQuadrics[survivingGeometryVertex] += VertexErrorQuadrics[absorbedGeometryVertex];
             VertexErrorQuadrics[absorbedGeometryVertex] = default;
             GeometryVersions[absorbedGeometryVertex]++;
-            RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences);
         }
 
         /// <summary>
@@ -284,7 +340,7 @@ namespace Meshia.MeshSimplification
             foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
             {
                 var triangleWedges = Triangles[triangleIndex];
-                int wedgeCornerIndex = triangleWedges.x == wedge ? 0 : triangleWedges.y == wedge ? 1 : 2;
+                int wedgeCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(triangleWedges, wedge);
                 int firstOtherCornerIndex = (wedgeCornerIndex + 1) % 3, secondOtherCornerIndex = (wedgeCornerIndex + 2) % 3;
                 var firstEdge = VertexPositionBuffer[triangleWedges[firstOtherCornerIndex]] - wedgePosition;
                 var secondEdge = VertexPositionBuffer[triangleWedges[secondOtherCornerIndex]] - wedgePosition;

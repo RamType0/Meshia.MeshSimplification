@@ -23,7 +23,7 @@ namespace Meshia.MeshSimplification
             new int3(geometryParents[wedges.x], geometryParents[wedges.y], geometryParents[wedges.z]);
 
         static int WedgeAt(int3 triangle, int3 geometry, int vertex) =>
-            triangle[geometry.x == vertex ? 0 : geometry.y == vertex ? 1 : 2];
+            triangle[MeshDataHelpers.GetTriangleCornerIndex(geometry, vertex)];
 
         /// <summary>Finds one-to-one wedge replacements when one shared vertex absorbs another.</summary>
         /// <param name="survivingGeometryVertex">The shared vertex that survives the collapse.</param>
