@@ -317,9 +317,9 @@ namespace Meshia.MeshSimplification
                     collapsePosition, Factory.VertexPositionBuffer[absorbedGeometryVertex], out collapsePosition);
             float collapseCost = math.max(0f, quadricError) +
                 Factory.ComputeBoneWeightCost(new int2(survivingGeometryVertex, absorbedGeometryVertex));
-            bool hasNonFiniteMergeData = !math.isfinite(quadricError) ||
-                !math.all(math.isfinite(collapsePosition)) || !math.isfinite(collapseCost);
-            if (hasNonFiniteMergeData)
+            bool hasFiniteMergeData = math.isfinite(quadricError) &&
+                math.all(math.isfinite(collapsePosition)) && math.isfinite(collapseCost);
+            if (!hasFiniteMergeData)
             {
                 return;
             }
