@@ -609,7 +609,7 @@ namespace Meshia.MeshSimplification
         /// </summary>
         void CopyGeometryBoneWeights(int representativeGeometryVertex, int destinationWedge)
         {
-            if (representativeGeometryVertex == destinationWedge || VertexBlendIndicesBuffer.Length == 0)
+            if (representativeGeometryVertex == destinationWedge || VertexBlendIndicesBuffer.Length == 0 || VertexBlendWeightBuffer.Length == 0)
             {
                 return;
             }
