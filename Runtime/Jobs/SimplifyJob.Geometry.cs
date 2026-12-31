@@ -159,11 +159,9 @@ namespace Meshia.MeshSimplification
             var absorbedVertexEdgeDirections = topology.AbsorbedDirections;
             survivingVertexEdgeDirections.Clear();
             absorbedVertexEdgeDirections.Clear();
-            bool hasInvalidEndpointEdgeDirections = !GeometryFaces.ContainsKey(survivingGeometryVertex) ||
-                !GeometryFaces.ContainsKey(absorbedGeometryVertex) ||
-                !TryCollectGeometryVertexEdgeDirections(survivingGeometryVertex, survivingVertexEdgeDirections, topology.SeenWedgeTriangles) ||
-                    !TryCollectGeometryVertexEdgeDirections(absorbedGeometryVertex, absorbedVertexEdgeDirections, topology.SeenWedgeTriangles);
-            if (hasInvalidEndpointEdgeDirections)
+            bool hasValidEndpointEdgeDirections = TryCollectGeometryVertexEdgeDirections(survivingGeometryVertex, survivingVertexEdgeDirections, topology.SeenWedgeTriangles) &&
+                TryCollectGeometryVertexEdgeDirections(absorbedGeometryVertex, absorbedVertexEdgeDirections, topology.SeenWedgeTriangles);
+            if (!hasValidEndpointEdgeDirections)
             {
                 return false;
             }
