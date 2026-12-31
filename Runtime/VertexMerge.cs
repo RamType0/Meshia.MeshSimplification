@@ -8,9 +8,14 @@ namespace Meshia.MeshSimplification
         public int VertexAVersion, VertexBVersion;
         public float3 Position;
         public float Cost;
-        public int RemovedVertexCount;
+        public float Priority;
 
-        readonly float Priority => Cost / math.max(1, RemovedVertexCount);
+        /// <summary>Stores raw cost separately from the cost per removed vertex used by the queue.</summary>
+        public void SetCost(float cost, int removedVertexCount)
+        {
+            Cost = cost;
+            Priority = cost / math.max(1, removedVertexCount);
+        }
 
         public int CompareTo(VertexMerge other)
         {

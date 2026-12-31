@@ -231,16 +231,16 @@ namespace Meshia.MeshSimplification
 
             // Keep the raw cost for the error budget. VertexMerge uses the wedge count for priority.
             // The endpoint versions let the caller reject stale candidates after dequeueing.
-            VertexMerges.Enqueue(new VertexMerge
+            var merge = new VertexMerge
             {
                 VertexAIndex = survivingGeometryVertex,
                 VertexBIndex = absorbedGeometryVertex,
                 VertexAVersion = GeometryVersions[survivingGeometryVertex],
                 VertexBVersion = GeometryVersions[absorbedGeometryVertex],
                 Position = collapsePosition,
-                Cost = collapseCost,
-                RemovedVertexCount = CountRemovedVertices(survivingGeometryVertex, absorbedGeometryVertex),
-            });
+            };
+            merge.SetCost(collapseCost, CountRemovedVertices(survivingGeometryVertex, absorbedGeometryVertex));
+            VertexMerges.Enqueue(merge);
         }
     }
 }

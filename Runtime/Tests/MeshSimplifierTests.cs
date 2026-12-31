@@ -50,8 +50,12 @@ namespace Meshia.MeshSimplification.Tests
         [Test]
         public void MergePriorityUsesCostPerRemovedVertexWithoutChangingCost()
         {
-            var ordinary = new VertexMerge { Cost = 3f };
-            var seam = new VertexMerge { Cost = 4f, RemovedVertexCount = 2 };
+            var ordinary = new VertexMerge();
+            ordinary.SetCost(3f, 0);
+            var seam = new VertexMerge();
+            seam.SetCost(4f, 2);
+            Assert.That(ordinary.Priority, Is.EqualTo(3f));
+            Assert.That(seam.Priority, Is.EqualTo(2f));
             Assert.That(seam.CompareTo(ordinary), Is.LessThan(0));
             Assert.That(seam.Cost, Is.EqualTo(4f));
         }

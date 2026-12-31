@@ -64,7 +64,9 @@ namespace Meshia.MeshSimplification
         internal bool TryComputeMerge(int2 edge, out VertexMerge merge)
         {
             merge = new VertexMerge { VertexAIndex = edge.x, VertexBIndex = edge.y, Cost = float.PositiveInfinity };
-            return TryComputeSingleMerge(edge, out merge.Position, out merge.Cost);
+            bool computed = TryComputeSingleMerge(edge, out merge.Position, out merge.Cost);
+            merge.Priority = merge.Cost;
+            return computed;
         }
 
         internal float ComputeBoneWeightCost(int2 vertices)
