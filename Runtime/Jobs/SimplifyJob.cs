@@ -84,6 +84,7 @@ namespace Meshia.MeshSimplification
 
         void Simplify()
         {
+            using var topology = new GeometryTopologyScratch(HasGeometryState);
             switch (SimplificationTarget.Kind)
             {
                 case MeshSimplificationTargetKind.RelativeVertexCount:
@@ -94,7 +95,7 @@ namespace Meshia.MeshSimplification
                             : (int)SimplificationTarget.Value;
                         while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (IsValidMerge(merge, topology))
                             {
                                 ApplyMerge(merge);
                             }
@@ -110,7 +111,7 @@ namespace Meshia.MeshSimplification
                             : (int)SimplificationTarget.Value;
                         while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (IsValidMerge(merge, topology))
                             {
                                 ApplyMerge(merge);
                             }
@@ -153,7 +154,7 @@ namespace Meshia.MeshSimplification
 
                         if (HasGeometryState)
                         {
-                            SimplifyGeometryToError(maxTotalError);
+                            SimplifyGeometryToError(maxTotalError, topology);
                             break;
                         }
 
@@ -162,7 +163,7 @@ namespace Meshia.MeshSimplification
                         while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
                         {
                             VertexMerges.Dequeue();
-                            if (IsValidMerge(merge))
+                            if (IsValidMerge(merge, topology))
                             {
                                 ApplyMerge(merge);
                                 totalError += merge.Cost;
@@ -173,13 +174,13 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        void SimplifyGeometryToError(float maxTotalError)
+        void SimplifyGeometryToError(float maxTotalError, in GeometryTopologyScratch topology)
         {
             float totalError = 0f;
             using var deferred = new UnsafeList<VertexMerge>(16, Allocator.Temp);
             while (totalError < maxTotalError && VertexMerges.TryDequeue(out var merge))
             {
-                if (!IsValidGeometryMerge(merge)) continue;
+                if (!IsValidGeometryMerge(merge, topology)) continue;
                 // Queue order uses error per vertex, not total error.
                 if (!(totalError + merge.Cost < maxTotalError))
                 {
@@ -208,9 +209,9 @@ namespace Meshia.MeshSimplification
                 ApplySingleMerge(merge);
         }
 
-        readonly bool IsValidMerge(VertexMerge merge)
+        readonly bool IsValidMerge(VertexMerge merge, in GeometryTopologyScratch topology)
         {
-            return HasGeometryState ? IsValidGeometryMerge(merge) : IsValidSingleMerge(merge);
+            return HasGeometryState ? IsValidGeometryMerge(merge, topology) : IsValidSingleMerge(merge);
         }
 
         readonly bool IsValidSingleMerge(VertexMerge merge)

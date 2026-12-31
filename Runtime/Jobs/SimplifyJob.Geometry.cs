@@ -49,9 +49,9 @@ namespace Meshia.MeshSimplification
         /// Collects edge directions from triangles containing a shared vertex.
         /// Returns false if a triangle has repeated geometry vertices or an edge repeats a direction.
         /// </summary>
-        readonly bool TryCollectGeometryVertexEdgeDirections(int geometryVertex, NativeHashMap<int, GeometryEdgeDirections> edgeDirectionsByNeighbor)
+        readonly bool TryCollectGeometryVertexEdgeDirections(int geometryVertex, NativeHashMap<int, GeometryEdgeDirections> edgeDirectionsByNeighbor, NativeHashSet<int3> seenWedgeTriangles)
         {
-            using var seenWedgeTriangles = new NativeHashSet<int3>(16, Allocator.Temp);
+            seenWedgeTriangles.Clear();
             foreach (int triangleIndex in GeometryFaces.GetValuesForKey(geometryVertex))
             {
                 var wedgeTriangle = Triangles[triangleIndex];
@@ -93,27 +93,54 @@ namespace Meshia.MeshSimplification
         /// Checks candidate freshness, the topology of the collapsed edge, and the normals of faces
         /// that will survive.
         /// </summary>
-        readonly bool IsValidGeometryMerge(VertexMerge merge)
+        readonly bool IsValidGeometryMerge(VertexMerge merge, in GeometryTopologyScratch topology)
         {
             int survivingGeometryVertex = merge.VertexAIndex, absorbedGeometryVertex = merge.VertexBIndex;
             bool mergeIsStaleOrAbsorbedVertexIsLocked = GeometryVersions[survivingGeometryVertex] != merge.VertexAVersion ||
                 GeometryVersions[absorbedGeometryVertex] != merge.VertexBVersion ||
                     GeometryLocked.IsSet(absorbedGeometryVertex);
             if (mergeIsStaleOrAbsorbedVertexIsLocked) return false;
-            return IsGeometryMergeTopologyValid(survivingGeometryVertex, absorbedGeometryVertex) &&
+            return IsGeometryMergeTopologyValid(survivingGeometryVertex, absorbedGeometryVertex, topology) &&
                    GeometryNormalsValid(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) &&
                    GeometryNormalsValid(absorbedGeometryVertex, survivingGeometryVertex, merge.Position);
         }
 
-        /// <summary>Checks that the edge collapse preserves the local mesh connectivity.</summary>
-        readonly bool IsGeometryMergeTopologyValid(int survivingGeometryVertex, int absorbedGeometryVertex)
+        /// <summary>Holds temporary collections reused across topology checks in one simplification run.</summary>
+        struct GeometryTopologyScratch : System.IDisposable
         {
-            using var survivingVertexEdgeDirections = new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp);
-            using var absorbedVertexEdgeDirections = new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp);
+            internal NativeHashMap<int, GeometryEdgeDirections> SurvivingDirections;
+            internal NativeHashMap<int, GeometryEdgeDirections> AbsorbedDirections;
+            internal NativeHashSet<int3> SeenWedgeTriangles;
+
+            /// <summary>Allocates temporary collections only when shared geometry is active.</summary>
+            internal GeometryTopologyScratch(bool enabled)
+            {
+                SurvivingDirections = enabled ? new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp) : default;
+                AbsorbedDirections = enabled ? new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp) : default;
+                SeenWedgeTriangles = enabled ? new NativeHashSet<int3>(16, Allocator.Temp) : default;
+            }
+
+            /// <summary>Disposes the topology scratch collections if they were allocated.</summary>
+            public void Dispose()
+            {
+                if (!SurvivingDirections.IsCreated) return;
+                SurvivingDirections.Dispose();
+                AbsorbedDirections.Dispose();
+                SeenWedgeTriangles.Dispose();
+            }
+        }
+
+        /// <summary>Checks that the edge collapse preserves the local mesh connectivity.</summary>
+        readonly bool IsGeometryMergeTopologyValid(int survivingGeometryVertex, int absorbedGeometryVertex, in GeometryTopologyScratch topology)
+        {
+            var survivingVertexEdgeDirections = topology.SurvivingDirections;
+            var absorbedVertexEdgeDirections = topology.AbsorbedDirections;
+            survivingVertexEdgeDirections.Clear();
+            absorbedVertexEdgeDirections.Clear();
             bool hasInvalidEndpointEdgeDirections = !GeometryFaces.ContainsKey(survivingGeometryVertex) ||
                 !GeometryFaces.ContainsKey(absorbedGeometryVertex) ||
-                !TryCollectGeometryVertexEdgeDirections(survivingGeometryVertex, survivingVertexEdgeDirections) ||
-                    !TryCollectGeometryVertexEdgeDirections(absorbedGeometryVertex, absorbedVertexEdgeDirections);
+                !TryCollectGeometryVertexEdgeDirections(survivingGeometryVertex, survivingVertexEdgeDirections, topology.SeenWedgeTriangles) ||
+                    !TryCollectGeometryVertexEdgeDirections(absorbedGeometryVertex, absorbedVertexEdgeDirections, topology.SeenWedgeTriangles);
             if (hasInvalidEndpointEdgeDirections) return false;
             if (!survivingVertexEdgeDirections.TryGetValue(absorbedGeometryVertex, out GeometryEdgeDirections collapseEdgeDirections)) return false;
             int survivingBoundaryEdgeCount = 0, absorbedBoundaryEdgeCount = 0, sharedNeighborCount = 0;
