@@ -45,7 +45,10 @@ namespace Meshia.MeshSimplification
                 for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
                     int cornerGeometryVertex = geometryVertices[cornerIndex];
-                    if (cornerGeometryVertex != geometryVertex) neighbors.Add(cornerGeometryVertex);
+                    if (cornerGeometryVertex != geometryVertex)
+                    {
+                        neighbors.Add(cornerGeometryVertex);
+                    }
                 }
             }
         }
@@ -68,18 +71,32 @@ namespace Meshia.MeshSimplification
             {
                 var wedges = Triangles[triangleIndex];
                 var geometry = WedgeMatcher.GetGeometryTriangle(wedges, geometryParents);
-                if (!math.any(geometry == survivingGeometryVertex)) continue;
+                if (!math.any(geometry == survivingGeometryVertex))
+                {
+                    continue;
+                }
                 if (edgeFaces.Length == 2 || geometry.x == geometry.y || geometry.y == geometry.z || geometry.z == geometry.x)
+                {
                     return CountBaseline(survivingGeometryVertex, absorbedGeometryVertex);
+                }
                 edgeFaces.Add(triangleIndex);
                 var pair = new int2(wedges[MeshDataHelpers.GetTriangleCornerIndex(geometry, absorbedGeometryVertex)],
                     wedges[MeshDataHelpers.GetTriangleCornerIndex(geometry, survivingGeometryVertex)]);
-                if (edgeFaces.Length == 1) pairs.Add(pair);
+                if (edgeFaces.Length == 1)
+                {
+                    pairs.Add(pair);
+                }
                 else
                 {
                     var same = pairs[0] == pair;
-                    if (!math.any(same)) pairs.Add(pair);
-                    else if (!math.all(same)) pairs.Clear();
+                    if (!math.any(same))
+                    {
+                        pairs.Add(pair);
+                    }
+                    else if (!math.all(same))
+                    {
+                        pairs.Clear();
+                    }
                 }
 
                 for (int corner = 0; corner < 3; corner++)
@@ -87,10 +104,16 @@ namespace Meshia.MeshSimplification
                     int wedge = wedges[corner];
                     bool alreadyCollected = false;
                     for (int i = 0; i < edgeWedges.Length; i++) alreadyCollected |= edgeWedges[i] == wedge;
-                    if (!alreadyCollected) edgeWedges.Add(wedge);
+                    if (!alreadyCollected)
+                    {
+                        edgeWedges.Add(wedge);
+                    }
                 }
             }
-            if (edgeFaces.Length == 0) return 0;
+            if (edgeFaces.Length == 0)
+            {
+                return 0;
+            }
 
             int firstFace = edgeFaces[0];
             int secondFace = edgeFaces.Length == 2 ? edgeFaces[1] : -1;
@@ -104,12 +127,17 @@ namespace Meshia.MeshSimplification
                 {
                     var pair = pairs[j];
                     isReplaced |= pair.x == wedge;
-                    if (pair.y == wedge) incomingWedge = pair.x;
+                    if (pair.y == wedge)
+                    {
+                        incomingWedge = pair.x;
+                    }
                 }
                 if (isReplaced ||
                     (!HasFaceOutsideEdge(wedge, firstFace, secondFace) &&
                      (incomingWedge < 0 || !HasFaceOutsideEdge(incomingWedge, firstFace, secondFace))))
+                {
                     removedCount++;
+                }
             }
             return removedCount;
         }
@@ -118,7 +146,10 @@ namespace Meshia.MeshSimplification
         readonly bool HasFaceOutsideEdge(int wedge, int firstFace, int secondFace)
         {
             foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
-                if (triangleIndex != firstFace && triangleIndex != secondFace) return true;
+                if (triangleIndex != firstFace && triangleIndex != secondFace)
+                {
+                    return true;
+                }
             return false;
         }
 
@@ -131,24 +162,36 @@ namespace Meshia.MeshSimplification
             foreach (int removedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
                 // Only faces containing both endpoints disappear.
-                if (!math.any(GetGeometryTriangle(removedTriangleIndex) == survivingGeometryVertex)) continue;
+                if (!math.any(GetGeometryTriangle(removedTriangleIndex) == survivingGeometryVertex))
+                {
+                    continue;
+                }
                 var triangleWedges = Triangles[removedTriangleIndex];
                 for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
                     int wedge = triangleWedges[cornerIndex];
                     if (!LosesAllExistingFacesOnFirstRemovedFace(
-                        wedge, removedTriangleIndex, survivingGeometryVertex, absorbedGeometryVertex, wedgeReplacements)) continue;
+                        wedge, removedTriangleIndex, survivingGeometryVertex, absorbedGeometryVertex, wedgeReplacements))
+                    {
+                        continue;
+                    }
 
                     // A replacement wedge can stay alive through faces transferred from the replaced wedge.
                     bool gainsSurvivingFaces = false;
                     for (int replacementIndex = 0; replacementIndex < wedgeReplacements.Count; replacementIndex++)
                     {
                         var replacementPair = wedgeReplacements[replacementIndex];
-                        if (replacementPair.y != wedge) continue;
+                        if (replacementPair.y != wedge)
+                        {
+                            continue;
+                        }
                         gainsSurvivingFaces = HasSurvivingFace(replacementPair.x, survivingGeometryVertex);
                         break;
                     }
-                    if (!gainsSurvivingFaces) removedWedgeCount++;
+                    if (!gainsSurvivingFaces)
+                    {
+                        removedWedgeCount++;
+                    }
                 }
             }
             return removedWedgeCount;
@@ -177,7 +220,9 @@ namespace Meshia.MeshSimplification
                 // A removed face counts only at the lowest index.
                 // A surviving face keeps this wedge unless the face switches to its replacement.
                 if (wedgeContainingTriangleIsRemoved ? wedgeContainingTriangleIndex < removedTriangleIndex : !isReplaced)
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -192,7 +237,10 @@ namespace Meshia.MeshSimplification
             {
                 // The replaced wedge is already on the absorbed endpoint.
                 // Its face disappears only if it also contains the surviving endpoint.
-                if (!math.any(GetGeometryTriangle(wedgeContainingTriangleIndex) == survivingGeometryVertex)) return true;
+                if (!math.any(GetGeometryTriangle(wedgeContainingTriangleIndex) == survivingGeometryVertex))
+                {
+                    return true;
+                }
             }
             return false;
         }
@@ -208,13 +256,18 @@ namespace Meshia.MeshSimplification
             bool cannotCollapseEdge = !GeometryFaces.ContainsKey(firstGeometryVertex) ||
                 !GeometryFaces.ContainsKey(secondGeometryVertex) ||
                 (GeometryLocked.IsSet(firstGeometryVertex) && GeometryLocked.IsSet(secondGeometryVertex));
-            if (cannotCollapseEdge) return;
+            if (cannotCollapseEdge)
+            {
+                return;
+            }
 
             // If one endpoint is locked, keep it and leave its position unchanged.
             int survivingGeometryVertex = firstGeometryVertex;
             int absorbedGeometryVertex = secondGeometryVertex;
             if (GeometryLocked.IsSet(absorbedGeometryVertex))
+            {
                 (survivingGeometryVertex, absorbedGeometryVertex) = (absorbedGeometryVertex, survivingGeometryVertex);
+            }
 
             var combinedQuadric = Factory.VertexErrorQuadrics[survivingGeometryVertex] +
                 Factory.VertexErrorQuadrics[absorbedGeometryVertex];
@@ -227,7 +280,10 @@ namespace Meshia.MeshSimplification
                 Factory.ComputeBoneWeightCost(new int2(survivingGeometryVertex, absorbedGeometryVertex));
             bool hasNonFiniteMergeData = !math.isfinite(quadricError) ||
                 !math.all(math.isfinite(collapsePosition)) || !math.isfinite(collapseCost);
-            if (hasNonFiniteMergeData) return;
+            if (hasNonFiniteMergeData)
+            {
+                return;
+            }
 
             // Keep the raw cost for the error budget. VertexMerge uses the wedge count for priority.
             // The endpoint versions let the caller reject stale candidates after dequeueing.

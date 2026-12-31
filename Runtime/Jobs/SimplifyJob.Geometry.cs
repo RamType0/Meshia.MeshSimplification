@@ -59,17 +59,26 @@ namespace Meshia.MeshSimplification
                 var orientedFaceKey = wedgeTriangle.x <= wedgeTriangle.y &&
                     wedgeTriangle.x <= wedgeTriangle.z ? wedgeTriangle
                     : wedgeTriangle.y <= wedgeTriangle.z ? wedgeTriangle.yzx : wedgeTriangle.zxy;
-                if (!seenWedgeTriangles.Add(orientedFaceKey)) continue;
+                if (!seenWedgeTriangles.Add(orientedFaceKey))
+                {
+                    continue;
+                }
                 var geometryTriangle = GeometryTriangle(triangleIndex);
                 bool hasRepeatedVertex = geometryTriangle.x == geometryTriangle.y ||
                     geometryTriangle.y == geometryTriangle.z || geometryTriangle.z == geometryTriangle.x;
-                if (hasRepeatedVertex) return false;
+                if (hasRepeatedVertex)
+                {
+                    return false;
+                }
                 int centerCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, geometryVertex);
                 bool hasRepeatedEdgeDirection = !TryRecordGeometryEdgeDirection(
                     edgeDirectionsByNeighbor, geometryTriangle[(centerCornerIndex + 1) % 3], GeometryEdgeDirections.FromCenter) ||
                     !TryRecordGeometryEdgeDirection(
                         edgeDirectionsByNeighbor, geometryTriangle[(centerCornerIndex + 2) % 3], GeometryEdgeDirections.ToCenter);
-                if (hasRepeatedEdgeDirection) return false;
+                if (hasRepeatedEdgeDirection)
+                {
+                    return false;
+                }
             }
             return true;
         }
@@ -84,7 +93,10 @@ namespace Meshia.MeshSimplification
             GeometryEdgeDirections direction)
         {
             edgeDirectionsByNeighbor.TryGetValue(neighborGeometryVertex, out GeometryEdgeDirections recordedDirections);
-            if ((recordedDirections & direction) != GeometryEdgeDirections.None) return false;
+            if ((recordedDirections & direction) != GeometryEdgeDirections.None)
+            {
+                return false;
+            }
             edgeDirectionsByNeighbor[neighborGeometryVertex] = recordedDirections | direction;
             return true;
         }
@@ -99,7 +111,10 @@ namespace Meshia.MeshSimplification
             bool mergeIsStaleOrAbsorbedVertexIsLocked = GeometryVersions[survivingGeometryVertex] != merge.VertexAVersion ||
                 GeometryVersions[absorbedGeometryVertex] != merge.VertexBVersion ||
                     GeometryLocked.IsSet(absorbedGeometryVertex);
-            if (mergeIsStaleOrAbsorbedVertexIsLocked) return false;
+            if (mergeIsStaleOrAbsorbedVertexIsLocked)
+            {
+                return false;
+            }
             return IsGeometryMergeTopologyValid(survivingGeometryVertex, absorbedGeometryVertex, topology) &&
                    GeometryNormalsValid(survivingGeometryVertex, absorbedGeometryVertex, merge.Position) &&
                    GeometryNormalsValid(absorbedGeometryVertex, survivingGeometryVertex, merge.Position);
@@ -123,7 +138,10 @@ namespace Meshia.MeshSimplification
             /// <summary>Disposes the topology scratch collections if they were allocated.</summary>
             public void Dispose()
             {
-                if (!SurvivingDirections.IsCreated) return;
+                if (!SurvivingDirections.IsCreated)
+                {
+                    return;
+                }
                 SurvivingDirections.Dispose();
                 AbsorbedDirections.Dispose();
                 SeenWedgeTriangles.Dispose();
@@ -141,22 +159,40 @@ namespace Meshia.MeshSimplification
                 !GeometryFaces.ContainsKey(absorbedGeometryVertex) ||
                 !TryCollectGeometryVertexEdgeDirections(survivingGeometryVertex, survivingVertexEdgeDirections, topology.SeenWedgeTriangles) ||
                     !TryCollectGeometryVertexEdgeDirections(absorbedGeometryVertex, absorbedVertexEdgeDirections, topology.SeenWedgeTriangles);
-            if (hasInvalidEndpointEdgeDirections) return false;
-            if (!survivingVertexEdgeDirections.TryGetValue(absorbedGeometryVertex, out GeometryEdgeDirections collapseEdgeDirections)) return false;
+            if (hasInvalidEndpointEdgeDirections)
+            {
+                return false;
+            }
+            if (!survivingVertexEdgeDirections.TryGetValue(absorbedGeometryVertex, out GeometryEdgeDirections collapseEdgeDirections))
+            {
+                return false;
+            }
             int survivingBoundaryEdgeCount = 0, absorbedBoundaryEdgeCount = 0, sharedNeighborCount = 0;
             foreach (var entry in survivingVertexEdgeDirections)
             {
                 // An interior edge has both direction bits set.
-                if (entry.Value != GeometryEdgeDirections.Both) survivingBoundaryEdgeCount++;
-                if (absorbedVertexEdgeDirections.ContainsKey(entry.Key)) sharedNeighborCount++;
+                if (entry.Value != GeometryEdgeDirections.Both)
+                {
+                    survivingBoundaryEdgeCount++;
+                }
+                if (absorbedVertexEdgeDirections.ContainsKey(entry.Key))
+                {
+                    sharedNeighborCount++;
+                }
             }
             foreach (var entry in absorbedVertexEdgeDirections)
-                if (entry.Value != GeometryEdgeDirections.Both) absorbedBoundaryEdgeCount++;
+                if (entry.Value != GeometryEdgeDirections.Both)
+                {
+                    absorbedBoundaryEdgeCount++;
+                }
             bool isInteriorEdge = collapseEdgeDirections == GeometryEdgeDirections.Both;
             bool joinsBoundaryVerticesAcrossInterior = isInteriorEdge &&
                 survivingBoundaryEdgeCount != 0 && absorbedBoundaryEdgeCount != 0;
             bool hasUnexpectedSharedNeighborCount = sharedNeighborCount != (isInteriorEdge ? 2 : 1);
-            if (joinsBoundaryVerticesAcrossInterior || hasUnexpectedSharedNeighborCount) return false;
+            if (joinsBoundaryVerticesAcrossInterior || hasUnexpectedSharedNeighborCount)
+            {
+                return false;
+            }
 
             return !HasSharedGeometryLinkEdge(
                 survivingGeometryVertex, absorbedGeometryVertex, survivingVertexEdgeDirections);
@@ -171,17 +207,26 @@ namespace Meshia.MeshSimplification
             foreach (int absorbedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
                 var absorbedGeometryTriangle = GeometryTriangle(absorbedTriangleIndex);
-                if (math.any(absorbedGeometryTriangle == survivingGeometryVertex)) continue;
+                if (math.any(absorbedGeometryTriangle == survivingGeometryVertex))
+                {
+                    continue;
+                }
                 int absorbedCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(absorbedGeometryTriangle, absorbedGeometryVertex);
                 int firstLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 1) % 3], secondLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 2) % 3];
                 if (!survivingVertexEdgeDirections.ContainsKey(firstLinkVertex) ||
-                    !survivingVertexEdgeDirections.ContainsKey(secondLinkVertex)) continue;
+                    !survivingVertexEdgeDirections.ContainsKey(secondLinkVertex))
+                {
+                    continue;
+                }
                 foreach (int survivingTriangleIndex in GeometryFaces.GetValuesForKey(survivingGeometryVertex))
                 {
                     var survivingGeometryTriangle = GeometryTriangle(survivingTriangleIndex);
                     bool sharesLinkEdge = math.any(survivingGeometryTriangle == firstLinkVertex) &&
                         math.any(survivingGeometryTriangle == secondLinkVertex);
-                    if (sharesLinkEdge) return true;
+                    if (sharesLinkEdge)
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -196,11 +241,16 @@ namespace Meshia.MeshSimplification
             foreach (int triangleIndex in GeometryFaces.GetValuesForKey(movingGeometryVertex))
             {
                 var geometryTriangle = GeometryTriangle(triangleIndex);
-                if (math.any(geometryTriangle == otherGeometryVertex)) continue;
+                if (math.any(geometryTriangle == otherGeometryVertex))
+                {
+                    continue;
+                }
                 int movingCornerIndex = MeshDataHelpers.GetTriangleCornerIndex(geometryTriangle, movingGeometryVertex);
                 if (!IsTriangleNormalValid(triangleIndex, collapsePosition,
                     VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 1) % 3]], VertexPositionBuffer[geometryTriangle[(movingCornerIndex + 2) % 3]]))
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -230,7 +280,10 @@ namespace Meshia.MeshSimplification
             ExtrapolateSurvivingGeometryWedges(survivingWedges, wedgeReplacements, merge.Position);
             UpdateSurvivingGeometryWedges(survivingGeometryVertex, survivingWedges, merge.Position);
             foreach (int wedge in wedgesWithRemovedReferences)
-                if (!VertexContainingTriangles.ContainsKey(wedge)) DiscardVertex(wedge);
+                if (!VertexContainingTriangles.ContainsKey(wedge))
+                {
+                    DiscardVertex(wedge);
+                }
 
             UpdateMergedGeometryState(survivingGeometryVertex, absorbedGeometryVertex, merge.Position);
             RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences);
@@ -258,7 +311,9 @@ namespace Meshia.MeshSimplification
             // Update bone weights once at the shared vertex, then copy them to its wedges.
             bool needsBoneWeightInterpolation = canUpdateSurvivingAttributes && edgeLerpFactor > 0f;
             if (needsBoneWeightInterpolation)
+            {
                 MergeBlendWeightAndIndices(survivingGeometryVertex, absorbedGeometryVertex, edgeLerpFactor);
+            }
         }
 
         /// <summary>Removes faces on the collapsed edge and transfers the remaining faces to the surviving vertex.</summary>
@@ -307,7 +362,10 @@ namespace Meshia.MeshSimplification
                     int wedge = triangleWedges[cornerIndex];
                     int wedgeGeometryVertex = GeometryParents[wedge];
                     if (wedgeGeometryVertex != survivingGeometryVertex &&
-                        wedgeGeometryVertex != absorbedGeometryVertex) continue;
+                        wedgeGeometryVertex != absorbedGeometryVertex)
+                    {
+                        continue;
+                    }
                     survivingWedges.Add(wedge);
                 }
             }
@@ -320,12 +378,19 @@ namespace Meshia.MeshSimplification
             // Extrapolate wedges not handled by the matched pairs. Use pre-move positions.
             foreach (int wedge in survivingWedges)
             {
-                if (wedgeReplacements.IsReplacementWedge(wedge)) continue;
+                if (wedgeReplacements.IsReplacementWedge(wedge))
+                {
+                    continue;
+                }
 
                 if (Options.UseBarycentricCoordinateInterpolation)
+                {
                     ExtrapolateWedgeAttributes(wedge, collapsePosition);
+                }
                 else
+                {
                     ExtrapolateWedgeAttributesAlongEdge(wedge, collapsePosition);
+                }
             }
         }
 
@@ -359,7 +424,10 @@ namespace Meshia.MeshSimplification
         {
             var wedgePosition = VertexPositionBuffer[wedge];
             var displacement = collapsePosition - wedgePosition;
-            if (!math.any(displacement != 0f)) return;
+            if (!math.any(displacement != 0f))
+            {
+                return;
+            }
 
             int bestTriangleIndex = -1;
             float smallestNormalComponent = float.PositiveInfinity;
@@ -372,10 +440,15 @@ namespace Meshia.MeshSimplification
                 var firstEdge = VertexPositionBuffer[triangleWedges[firstOtherCornerIndex]] - wedgePosition;
                 var secondEdge = VertexPositionBuffer[triangleWedges[secondOtherCornerIndex]] - wedgePosition;
                 if (!TryGetWedgeExtrapolation(firstEdge, secondEdge, displacement, out float normalComponent, out float2 otherCornerWeights))
+                {
                     continue;
+                }
                 bool isBetterFace = normalComponent < smallestNormalComponent ||
                     (normalComponent == smallestNormalComponent && triangleIndex < bestTriangleIndex);
-                if (!isBetterFace) continue;
+                if (!isBetterFace)
+                {
+                    continue;
+                }
 
                 bestTriangleIndex = triangleIndex;
                 smallestNormalComponent = normalComponent;
@@ -384,7 +457,9 @@ namespace Meshia.MeshSimplification
                 bestBarycentricWeights[secondOtherCornerIndex] = otherCornerWeights.y;
             }
             if (bestTriangleIndex >= 0)
+            {
                 MergeTriangleAttributes(Triangles[bestTriangleIndex], wedge, bestBarycentricWeights);
+            }
         }
 
         /// <summary>
@@ -395,7 +470,10 @@ namespace Meshia.MeshSimplification
         {
             var wedgePosition = VertexPositionBuffer[wedge];
             var displacement = collapsePosition - wedgePosition;
-            if (!math.any(displacement != 0f)) return;
+            if (!math.any(displacement != 0f))
+            {
+                return;
+            }
 
             int bestNeighborWedge = -1;
             float greatestAlignment = float.NegativeInfinity;
@@ -406,14 +484,22 @@ namespace Meshia.MeshSimplification
                 for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
                     int neighborWedge = triangleWedges[cornerIndex];
-                    if (neighborWedge == wedge) continue;
+                    if (neighborWedge == wedge)
+                    {
+                        continue;
+                    }
 
                     var edge = VertexPositionBuffer[neighborWedge] - wedgePosition;
                     if (!TryGetWedgeEdgeExtrapolation(edge, displacement, out float alignment, out float lerpFactor))
+                    {
                         continue;
+                    }
                     bool isBetterEdge = alignment > greatestAlignment ||
                         (alignment == greatestAlignment && neighborWedge < bestNeighborWedge);
-                    if (!isBetterEdge) continue;
+                    if (!isBetterEdge)
+                    {
+                        continue;
+                    }
 
                     bestNeighborWedge = neighborWedge;
                     greatestAlignment = alignment;
@@ -438,7 +524,10 @@ namespace Meshia.MeshSimplification
             alignment = default;
             lerpFactor = default;
             float edgeLengthSquared = math.lengthsq(edge);
-            if (!(edgeLengthSquared > 0f) || !math.isfinite(edgeLengthSquared)) return false;
+            if (!(edgeLengthSquared > 0f) || !math.isfinite(edgeLengthSquared))
+            {
+                return false;
+            }
 
             float displacementEdgeDot = math.dot(displacement, edge);
             // Compare alignment in either direction. Keep the signed factor for extrapolation.
@@ -461,7 +550,10 @@ namespace Meshia.MeshSimplification
             float longestEdgeLengthSquared = math.max(math.lengthsq(firstEdge),
                 math.max(math.lengthsq(secondEdge), math.lengthsq(secondEdge - firstEdge)));
             // Skip degenerate and nearly flat triangles.
-            if (!(normalLengthSquared > 1e-12f * longestEdgeLengthSquared * longestEdgeLengthSquared)) return false;
+            if (!(normalLengthSquared > 1e-12f * longestEdgeLengthSquared * longestEdgeLengthSquared))
+            {
+                return false;
+            }
 
             // A smaller normal component means the move is more parallel to this face.
             normalComponent = math.abs(math.dot(displacement, normal)) * math.rsqrt(normalLengthSquared);
@@ -493,9 +585,15 @@ namespace Meshia.MeshSimplification
                 mergeQueue.GetNeighbors(geometryVertex, neighborGeometryVertices);
                 foreach (int neighborGeometryVertex in neighborGeometryVertices)
                 {
-                    if (neighborGeometryVertex == survivingGeometryVertex) continue; // Enqueue from the surviving endpoint.
+                    if (neighborGeometryVertex == survivingGeometryVertex)
+                    {
+                        continue; // Enqueue from the surviving endpoint.
+                    }
                     if (geometryVertex != survivingGeometryVertex &&
-                        neighborGeometryVertex < geometryVertex && affectedGeometryVertices.Contains(neighborGeometryVertex)) continue;
+                        neighborGeometryVertex < geometryVertex && affectedGeometryVertices.Contains(neighborGeometryVertex))
+                    {
+                        continue;
+                    }
                     mergeQueue.Enqueue(geometryVertex, neighborGeometryVertex);
                 }
             }
