@@ -22,9 +22,6 @@ namespace Meshia.MeshSimplification
         internal static int3 GetGeometryTriangle(int3 wedges, ReadOnlySpan<int> geometryParents) =>
             new int3(geometryParents[wedges.x], geometryParents[wedges.y], geometryParents[wedges.z]);
 
-        static int WedgeAt(int3 triangle, int3 geometry, int vertex) =>
-            triangle[geometry.IndexOf(vertex)];
-
         /// <summary>Finds one-to-one wedge replacements when one shared vertex absorbs another.</summary>
         /// <param name="survivingGeometryVertex">The shared vertex that survives the collapse.</param>
         /// <param name="absorbedGeometryVertex">The shared vertex absorbed by the surviving vertex.</param>
@@ -47,8 +44,8 @@ namespace Meshia.MeshSimplification
                 {
                     continue;
                 }
-                var pair = new int2(WedgeAt(wedges, geometry, absorbedGeometryVertex),
-                    WedgeAt(wedges, geometry, survivingGeometryVertex));
+                var pair = new int2(wedges[geometry.IndexOf(absorbedGeometryVertex)],
+                    wedges[geometry.IndexOf(survivingGeometryVertex)]);
                 if (pairs.Length == 0)
                 {
                     pairs.Add(pair);
