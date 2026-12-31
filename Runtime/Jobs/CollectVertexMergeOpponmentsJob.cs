@@ -20,8 +20,8 @@ namespace Meshia.MeshSimplification
                 {
                     continue;
                 }
-                var vertexA = merge.VertexAIndex;
-                var vertexB = merge.VertexBIndex;
+                var vertexA = merge.VertexA.Index;
+                var vertexB = merge.VertexB.Index;
                 VertexMergeOpponentVertices.Add(vertexA, vertexB);
                 VertexMergeOpponentVertices.Add(vertexB, vertexA);
             }

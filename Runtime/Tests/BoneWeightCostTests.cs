@@ -95,12 +95,12 @@ namespace Meshia.MeshSimplification.Tests
                 BoneWeightDifferenceCost = 2f,
             };
 
-            Assert.That(factory.TryComputeMerge(new int2(0, 1), out var weightedPosition, out var cost), Is.True);
+            Assert.That(factory.TryComputeSingleMerge(new int2(0, 1), out var weightedPosition, out var cost), Is.True);
             Assert.That(cost, Is.EqualTo(.32f).Within(1e-6f));
             Assert.That(factory.ComputeBoneWeightCost(new int2(1, 0)), Is.EqualTo(cost).Within(1e-6f));
 
             factory.BoneWeightDifferenceCost = 0;
-            Assert.That(factory.TryComputeMerge(new int2(0, 1), out var baselinePosition, out cost), Is.True);
+            Assert.That(factory.TryComputeSingleMerge(new int2(0, 1), out var baselinePosition, out cost), Is.True);
             Assert.That(cost, Is.Zero);
             Assert.That(weightedPosition, Is.EqualTo(baselinePosition));
         }

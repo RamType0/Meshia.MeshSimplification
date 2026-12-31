@@ -22,6 +22,10 @@ namespace Meshia.MeshSimplification
             }
             foreach (var triangle in Triangles)
             {
+                // A discarded face must not contribute an edge that hides an open boundary.
+                if (MeshDataHelpers.HasRepeatedTriangleVertex(triangle))
+                    continue;
+
                 Edges.Add(triangle.xy);
                 Edges.Add(triangle.yz);
                 Edges.Add(triangle.zx);

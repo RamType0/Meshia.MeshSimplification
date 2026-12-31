@@ -16,7 +16,7 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         [ReadOnly]
-        public NativeHashSet<int2> Edges;
+        public NativeHashSet<int2> OpenBoundaryEdges;
         [ReadOnly]
         public NativeArray<ErrorQuadric> TriangleErrorQuadrics;
         [ReadOnly]
@@ -69,9 +69,10 @@ namespace Meshia.MeshSimplification
                     throw new Exception();
                 }
 
-                var boundary0 = !Edges.Contains(belongingEdges.c0.yx);
-                var boundary1 = !Edges.Contains(belongingEdges.c1.yx);
-                if ((boundary0 || boundary1) && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
+                var boundary0 = OpenBoundaryEdges.Contains(belongingEdges.c0);
+                var boundary1 = OpenBoundaryEdges.Contains(belongingEdges.c1);
+                bool touchesOpenBoundary = boundary0 || boundary1;
+                if (touchesOpenBoundary && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
                     VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
                     PreserveBorderEdgesBoneIndices))
                 {

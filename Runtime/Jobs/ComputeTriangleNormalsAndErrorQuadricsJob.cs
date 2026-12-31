@@ -32,7 +32,7 @@ namespace Meshia.MeshSimplification
             var distance = -math.dot(normal, x);
 
             // A zero normal denotes a face with no usable plane.
-            if (!math.isfinite(distance * distance) || !math.any(normal != float3.zero))
+            if (!math.isfinite(distance * distance) || math.all(normal == float3.zero))
             {
                 TriangleNormals[triangleIndex] = default;
                 TriangleErrorQuadrics[triangleIndex] = default;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Unity.Burst;
 using Unity.Burst.CompilerServices;
 using Unity.Collections;
@@ -11,7 +11,7 @@ using UnityEngine;
 namespace Meshia.MeshSimplification
 {
     [BurstCompile(DisableSafetyChecks = true, OptimizeFor = OptimizeFor.Performance)]
-    struct SimplifyJob : IJob
+    partial struct SimplifyJob : IJob
     {
         [BurstCompile]
         internal static class ProfilerMarkers
@@ -20,7 +20,7 @@ namespace Meshia.MeshSimplification
             public static readonly ProfilerMarker ResolveMergedVertexReferences = new(nameof(ResolveMergedVertexReferences));
             public static readonly ProfilerMarker CollectMergedVertexContainingTriangles = new(nameof(CollectMergedVertexContainingTriangles));
             public static readonly ProfilerMarker RecomputeMerges = new(nameof(RecomputeMerges));
-            public static readonly ProfilerMarker ApplyMerge = new(nameof(ApplyMerge));
+            public static readonly ProfilerMarker ApplySingleMerge = new(nameof(ApplySingleMerge));
             public static readonly ProfilerMarker DiscardNonReferencedVertices = new(nameof(DiscardNonReferencedVertices));
         }
         public NativeArray<float3> VertexPositionBuffer;
@@ -39,9 +39,6 @@ namespace Meshia.MeshSimplification
         public NativeArray<float> VertexBlendWeightBuffer;
         public NativeArray<uint> VertexBlendIndicesBuffer;
 
-        public NativeArray<uint> VertexContainingSubMeshIndices;
-
-
         public NativeList<BlendShapeData> BlendShapes;
 
         public NativeArray<int3> Triangles;
@@ -59,7 +56,6 @@ namespace Meshia.MeshSimplification
         public NativeBitArray PreserveBorderEdgesBoneIndices;
 
         public NativeArray<float3> TriangleNormals;
-        public NativeHashSet<int2> SmartLinks;
         [ReadOnly]
 
         public Mesh.MeshData Mesh;
@@ -67,131 +63,110 @@ namespace Meshia.MeshSimplification
         public MeshSimplificationTarget SimplificationTarget;
         private int VertexCount;
         private int TriangleCount;
-        MergeFactory MergeFactory => new()
+        readonly MergeFactory MergeFactory => new()
         {
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
-            TriangleNormals = TriangleNormals,
-            VertexContainingTriangles = VertexContainingTriangles,
-
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
-            PreserveSurfaceCurvature = Options.PreserveSurfaceCurvature,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
             BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
-
         };
 
         public void Execute()
         {
             VertexCount = DiscardedVertex.Length - DiscardedVertex.CountBits(0, DiscardedVertex.Length);
             TriangleCount = DiscardedTriangle.Length - DiscardedTriangle.CountBits(0, DiscardedTriangle.Length);
+            Simplify();
+        }
+
+        void Simplify()
+        {
+            using var topology = new GeometryTopologyScratch(HasGeometryState);
             switch (SimplificationTarget.Kind)
             {
                 case MeshSimplificationTargetKind.RelativeVertexCount:
-                    {
-                        var targetVertexCount = (int)(Mesh.vertexCount * SimplificationTarget.Value);
-                        while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
-                        {
-                            if (IsValidMerge(merge))
-                            {
-                                ApplyMerge(merge);
-                            }
-                        }
-                    }
-                    break;
                 case MeshSimplificationTargetKind.AbsoluteVertexCount:
                     {
-                        var targetVertexCount = (int)SimplificationTarget.Value;
+                        var targetVertexCount = SimplificationTarget.Kind == MeshSimplificationTargetKind.RelativeVertexCount
+                            ? (int)(Mesh.vertexCount * SimplificationTarget.Value)
+                            : (int)SimplificationTarget.Value;
                         while (targetVertexCount < VertexCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (IsValidMerge(merge, topology))
                             {
                                 ApplyMerge(merge);
-                            }
-                        }
-                    }
-                    break;
-                case MeshSimplificationTargetKind.ScaledTotalError:
-                    {
-
-                        var vertexPositions = Mesh.GetVertexPositions();
-
-                        MinMaxAABB bounds = new()
-                        {
-                            Max = float.NegativeInfinity,
-                            Min = float.PositiveInfinity,
-                        };
-
-                        for (int vertexIndex = 0; vertexIndex < vertexPositions.Length; vertexIndex++)
-                        {
-                            if (DiscardedVertex.IsSet(vertexIndex))
-                            {
-                                continue;
-                            }
-                            bounds.Encapsulate(vertexPositions[vertexIndex]);
-                        }
-
-                        if (!bounds.IsValid)
-                        {
-                            return;
-                        }
-
-                        var boundsScale = math.lengthsq(bounds.Extents);
-                        var vertexCountScale = Mesh.vertexCount;
-                        var maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
-                        var totalError = 0f;
-
-                        while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
-                        {
-                            VertexMerges.Dequeue();
-                            if (IsValidMerge(merge))
-                            {
-                                ApplyMerge(merge);
-                                totalError += merge.Cost;
-                            }
-                        }
-                    }
-                    break;
-                case MeshSimplificationTargetKind.AbsoluteTotalError:
-                    {
-                        var maxTotalError = SimplificationTarget.Value;
-                        var totalError = 0f;
-
-                        while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
-                        {
-                            VertexMerges.Dequeue();
-                            if (IsValidMerge(merge))
-                            {
-                                ApplyMerge(merge);
-                                totalError += merge.Cost;
                             }
                         }
                     }
                     break;
 
                 case MeshSimplificationTargetKind.RelativeTriangleCount:
+                case MeshSimplificationTargetKind.AbsoluteTriangleCount:
                     {
-                        var targetTriangleCount = (int)(Triangles.Length * SimplificationTarget.Value);
+                        var targetTriangleCount = SimplificationTarget.Kind == MeshSimplificationTargetKind.RelativeTriangleCount
+                            ? (int)(Triangles.Length * SimplificationTarget.Value)
+                            : (int)SimplificationTarget.Value;
                         while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
                         {
-                            if (IsValidMerge(merge))
+                            if (IsValidMerge(merge, topology))
                             {
                                 ApplyMerge(merge);
                             }
                         }
                     }
                     break;
-                case MeshSimplificationTargetKind.AbsoluteTriangleCount:
+
+                case MeshSimplificationTargetKind.ScaledTotalError:
+                case MeshSimplificationTargetKind.AbsoluteTotalError:
                     {
-                        var targetTriangleCount = (int)SimplificationTarget.Value;
-                        while (targetTriangleCount < TriangleCount && VertexMerges.TryDequeue(out var merge))
+                        var maxTotalError = SimplificationTarget.Value;
+                        if (SimplificationTarget.Kind == MeshSimplificationTargetKind.ScaledTotalError)
                         {
-                            if (IsValidMerge(merge))
+                            var vertexPositions = Mesh.GetVertexPositions();
+
+                            MinMaxAABB bounds = new()
+                            {
+                                Max = float.NegativeInfinity,
+                                Min = float.PositiveInfinity,
+                            };
+
+                            for (int vertexIndex = 0; vertexIndex < vertexPositions.Length; vertexIndex++)
+                            {
+                                if (DiscardedVertex.IsSet(vertexIndex))
+                                {
+                                    continue;
+                                }
+                                bounds.Encapsulate(vertexPositions[vertexIndex]);
+                            }
+
+                            if (!bounds.IsValid)
+                            {
+                                return;
+                            }
+
+                            var boundsScale = math.lengthsq(bounds.Extents);
+                            var vertexCountScale = Mesh.vertexCount;
+                            maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
+                        }
+
+                        if (HasGeometryState)
+                        {
+                            SimplifyGeometryToError(maxTotalError, topology);
+                            break;
+                        }
+
+                        var totalError = 0f;
+
+                        while (VertexMerges.TryPeek(out var merge) && totalError + merge.Cost < maxTotalError)
+                        {
+                            VertexMerges.Dequeue();
+                            if (IsValidMerge(merge, topology))
                             {
                                 ApplyMerge(merge);
+                                totalError += merge.Cost;
                             }
                         }
                     }
@@ -199,11 +174,53 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        readonly bool IsValidMerge(VertexMerge merge)
+        void SimplifyGeometryToError(float maxTotalError, in GeometryTopologyScratch topology)
         {
-            var vertexA = merge.VertexAIndex;
-            var vertexB = merge.VertexBIndex;
-            bool versionCheck = HasValidVersion(merge);
+            float totalError = 0f;
+            using var deferred = new UnsafeList<VertexMerge>(16, Allocator.Temp);
+            while (totalError < maxTotalError && VertexMerges.TryDequeue(out var merge))
+            {
+                if (!IsValidGeometryMerge(merge, topology)) continue;
+                // Queue order uses error per vertex, not total error.
+                // Require a cost below the budget; NaN must not pass.
+                if (!(totalError + merge.Cost < maxTotalError))
+                {
+                    deferred.Add(merge);
+                    continue;
+                }
+                ApplyGeometryMerge(merge);
+                totalError += merge.Cost;
+            }
+            for (int i = 0; i < deferred.Length; i++)
+            {
+                var merge = deferred[i];
+                if (HasValidGeometryVersion(merge))
+                {
+                    VertexMerges.Enqueue(merge);
+                }
+            }
+        }
+
+        void ApplyMerge(VertexMerge merge)
+        {
+            if (HasGeometryState)
+            {
+                ApplyGeometryMerge(merge);
+            }
+            else
+                ApplySingleMerge(merge);
+        }
+
+        readonly bool IsValidMerge(VertexMerge merge, in GeometryTopologyScratch topology)
+        {
+            return HasGeometryState ? IsValidGeometryMerge(merge, topology) : IsValidSingleMerge(merge);
+        }
+
+        readonly bool IsValidSingleMerge(VertexMerge merge)
+        {
+            var vertexA = merge.VertexA.Index;
+            var vertexB = merge.VertexB.Index;
+            bool versionCheck = HasValidAttributeVersion(merge);
             if (!versionCheck)
             {
                 return false;
@@ -219,9 +236,10 @@ namespace Meshia.MeshSimplification
             return true;
         }
 
-        private readonly bool HasValidVersion(VertexMerge merge)
+        /// <summary>Checks both endpoint versions in the attribute vertex space.</summary>
+        private readonly bool HasValidAttributeVersion(VertexMerge merge)
         {
-            return merge.VertexAVersion == VertexVersions[merge.VertexAIndex] & merge.VertexBVersion == VertexVersions[merge.VertexBIndex];
+            return merge.IsCurrent(VertexVersions[merge.VertexA.Index], VertexVersions[merge.VertexB.Index]);
         }
 
         readonly bool WillMakeContainingTriangleFlipped(VertexMerge merge, int vertex, int opponentVertex)
@@ -251,28 +269,26 @@ namespace Meshia.MeshSimplification
                     vertex1 = triangle.x;
                     vertex2 = triangle.y;
                 }
-                var originalTriangleNormal = TriangleNormals[vertexAContainingTriangleIndex];
-                // No reference orientation exists for a face with an invalid original plane.
-                if (!math.any(originalTriangleNormal != float3.zero)) continue;
-
-                var triangleVertexPositions = new float3x3
-                {
-                    c0 = merge.Position,
-                    c1 = VertexPositionBuffer[vertex1],
-                    c2 = VertexPositionBuffer[vertex2],
-                };
-
-
-                var triangleNormalAfterMerge = math.cross(triangleVertexPositions.c1 - triangleVertexPositions.c0, triangleVertexPositions.c2 - triangleVertexPositions.c0);
-                triangleNormalAfterMerge = math.normalize(triangleNormalAfterMerge);
-                var dot = math.dot(originalTriangleNormal, triangleNormalAfterMerge);
-
-                if (dot < Options.MinNormalDot)
+                if (!IsTriangleNormalValid(vertexAContainingTriangleIndex, merge.Position,
+                    VertexPositionBuffer[vertex1], VertexPositionBuffer[vertex2]))
                 {
                     return true;
                 }
             }
             return false;
+        }
+
+        readonly bool IsTriangleNormalValid(int triangleIndex, float3 position, float3 nextPosition, float3 lastPosition)
+        {
+            var originalNormal = TriangleNormals[triangleIndex];
+            // No reference orientation exists for a face with an invalid original plane.
+            if (math.all(originalNormal == float3.zero))
+            {
+                return true;
+            }
+
+            var normal = math.normalize(math.cross(nextPosition - position, lastPosition - position));
+            return math.dot(originalNormal, normal) >= Options.MinNormalDot;
         }
 
         readonly bool IsDiscardedVertex(int vertex) => DiscardedVertex.IsSet(vertex);
@@ -297,16 +313,13 @@ namespace Meshia.MeshSimplification
             }
 
         }
-        public void ApplyMerge(VertexMerge merge)
+        void ApplySingleMerge(VertexMerge merge)
         {
-            using (ProfilerMarkers.ApplyMerge.Auto())
+            using (ProfilerMarkers.ApplySingleMerge.Auto())
             {
 
-                var vertexA = merge.VertexAIndex;
-                var vertexB = merge.VertexBIndex;
-                int2 vertexPair = new(math.min(vertexA, vertexB), math.max(vertexA, vertexB));
-
-                var isSmartLink = SmartLinks.Contains(vertexPair);
+                var vertexA = merge.VertexA.Index;
+                var vertexB = merge.VertexB.Index;
 
                 var vertexAIsBorderEdge = VertexIsBorderEdgeBits.IsSet(vertexA);
                 var vertexBIsBorderEdge = VertexIsBorderEdgeBits.IsSet(vertexB);
@@ -322,7 +335,7 @@ namespace Meshia.MeshSimplification
                     (vertexA, vertexB) = (vertexB, vertexA);
                 }
 
-                if (!(shouldPreserveVertexA | shouldPreserveVertexB))
+                if (!shouldPreserveVertexA && !shouldPreserveVertexB)
                 {
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }
@@ -411,18 +424,7 @@ namespace Meshia.MeshSimplification
                     {
                         foreach (var vertexAOpponentVertex in VertexMergeOpponentVertices.GetValuesForKey(vertexA))
                         {
-                            if (MergeFactory.TryComputeMerge(new(vertexA, vertexAOpponentVertex), out var position, out var cost))
-                            {
-                                VertexMerges.Enqueue(new VertexMerge
-                                {
-                                    VertexAIndex = vertexA,
-                                    VertexBIndex = vertexAOpponentVertex,
-                                    VertexAVersion = VertexVersions[vertexA],
-                                    VertexBVersion = VertexVersions[vertexAOpponentVertex],
-                                    Position = position,
-                                    Cost = cost,
-                                });
-                            }
+                            RefreshMergeCandidate(new int2(vertexA, vertexAOpponentVertex));
 
                         }
 
@@ -448,17 +450,8 @@ namespace Meshia.MeshSimplification
                                     }
                                 }
 
-                                if (MergeFactory.TryComputeMerge(new(vertexA, vertexBOpponentVertex), out var position, out var cost))
+                                if (RefreshMergeCandidate(new int2(vertexA, vertexBOpponentVertex)))
                                 {
-                                    VertexMerges.Enqueue(new VertexMerge
-                                    {
-                                        VertexAIndex = vertexA,
-                                        VertexBIndex = vertexBOpponentVertex,
-                                        VertexAVersion = VertexVersions[vertexA],
-                                        VertexBVersion = VertexVersions[vertexBOpponentVertex],
-                                        Position = position,
-                                        Cost = cost,
-                                    });
                                     VertexMergeOpponentVertices.Add(vertexA, vertexBOpponentVertex);
                                     VertexMergeOpponentVertices.Add(vertexBOpponentVertex, vertexA);
                                 }
@@ -493,11 +486,26 @@ namespace Meshia.MeshSimplification
                 }
             }
         }
+        bool RefreshMergeCandidate(int2 edge)
+        {
+            var factory = MergeFactory;
+            if (!factory.TryComputeMerge(edge, out var merge)) return false;
+            EnqueueCandidate(merge);
+            return true;
+        }
+
+        void EnqueueCandidate(VertexMerge merge)
+        {
+            merge.VertexA = new VersionedVertex(merge.VertexA.Index, VertexVersions[merge.VertexA.Index]);
+            merge.VertexB = new VersionedVertex(merge.VertexB.Index, VertexVersions[merge.VertexB.Index]);
+            VertexMerges.Enqueue(merge);
+        }
+
         readonly ref int3 GetTriangleVertices(int triangleIndex)
         {
             return ref Triangles.ElementAt(triangleIndex);
         }
-        void MergeVertexAttributeData(int vertexA, int vertexB, float3 mergePosition)
+        void MergeVertexAttributeData(int vertexA, int vertexB, float3 mergePosition, bool geometryOwnsDeformation = false)
         {
             using (ProfilerMarkers.MergeVertexAttributeData.Auto())
             {
@@ -521,49 +529,21 @@ namespace Meshia.MeshSimplification
                             var barycentricCoordinate = ComputeBarycentricCoordinate(triangleVertexPositions, mergePosition);
 
 
-                            VertexPositionBuffer[vertexA] = mergePosition;
-                            MergeNormalVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
-                            MergeNormalVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
-
-                            MergeVectorVertexAttribute(VertexColorBuffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord0Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord1Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord2Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord3Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord4Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord5Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord6Buffer, triangle, vertexA, barycentricCoordinate);
-                            MergeVectorVertexAttribute(VertexTexCoord7Buffer, triangle, vertexA, barycentricCoordinate);
-
-
-                            MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
-
-                            MergeBlendShapes(triangle, vertexA, barycentricCoordinate);
+                            if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
+                            MergeTriangleAttributes(triangle, vertexA, barycentricCoordinate);
+                            if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
                             return;
                         }
                     }
                 }
-                else
+                if (!Options.UseBarycentricCoordinateInterpolation || geometryOwnsDeformation)
                 {
                     float lerpFactor = ComputeLerpFactor(vertexA, vertexB, mergePosition);
 
-                    VertexPositionBuffer[vertexA] = mergePosition;
+                    if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
 
-                    MergeNormalVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
-                    MergeNormalVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
-
-                    MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord1Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord2Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord3Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord4Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord5Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
-                    MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
-
-                    MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
-
+                    MergeEdgeVectorAttributes(vertexA, vertexB, lerpFactor);
+                    if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
                     MergeBlendShapes(vertexA, vertexB, lerpFactor);
                 }
             }
@@ -571,6 +551,39 @@ namespace Meshia.MeshSimplification
 
 
         }
+        void MergeEdgeVectorAttributes(int vertexA, int vertexB, float lerpFactor)
+        {
+            MergeNormalVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
+            MergeNormalVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
+
+            MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord1Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord2Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord3Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord4Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord5Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
+            MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
+        }
+
+        void MergeTriangleAttributes(int3 triangle, int vertexA, float3 barycentricCoordinate)
+        {
+            MergeNormalVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
+            MergeNormalVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
+
+            MergeVectorVertexAttribute(VertexColorBuffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord0Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord1Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord2Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord3Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord4Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord5Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord6Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeVectorVertexAttribute(VertexTexCoord7Buffer, triangle, vertexA, barycentricCoordinate);
+            MergeBlendShapes(triangle, vertexA, barycentricCoordinate);
+        }
+
         readonly float ComputeLerpFactor(int vertexA, int vertexB, float3 mergePosition)
         {
             var a = VertexPositionBuffer[vertexA];
@@ -678,7 +691,6 @@ namespace Meshia.MeshSimplification
             }
         }
 
-        [SkipLocalsInit]
         internal void MergeBlendWeightAndIndices(int vertexA, int vertexB, float lerpFactor)
         {
             if (VertexBlendWeightBuffer.Length != 0 && VertexBlendIndicesBuffer.Length != 0)
@@ -722,6 +734,7 @@ namespace Meshia.MeshSimplification
                 for (int a = 0; a < blendIndicesA.Length; a++)
                 {
                     ref var weightA = ref blendWeightsA[a];
+                    // Only positive weights contribute; NaN is not a valid influence.
                     if (!(weightA > 0f))
                         continue;
 
@@ -733,6 +746,7 @@ namespace Meshia.MeshSimplification
                             continue;
 
                         ref var weightB = ref blendWeightsB[b];
+                        // Ignore NaN here as well as non-positive weights.
                         if (!(weightB > 0f))
                             continue;
 
@@ -745,6 +759,7 @@ namespace Meshia.MeshSimplification
                 var mergedBlendWeights = vertexBlendWeights.Slice(vertexA * dimension, dimension);
                 var mergedBlendIndices = vertexBlendIndices.Slice(vertexA * dimension, dimension);
 
+                var mergedBlendWeightSum = 0f;
                 for (int mergedBlendWeightIndex = 0; mergedBlendWeightIndex < dimension; mergedBlendWeightIndex++)
                 {
                     var maxBlendWeightIndex = 0;
@@ -761,14 +776,9 @@ namespace Meshia.MeshSimplification
                     }
                     mergedBlendWeights[mergedBlendWeightIndex] = maxBlendWeight;
                     mergedBlendIndices[mergedBlendWeightIndex] = blendIndicesAB[maxBlendWeightIndex];
+                    mergedBlendWeightSum += maxBlendWeight;
 
                     blendWeightsAB[maxBlendWeightIndex] = float.NegativeInfinity;
-                }
-
-                var mergedBlendWeightSum = 0f;
-                foreach (var weight in mergedBlendWeights)
-                {
-                    mergedBlendWeightSum += weight;
                 }
 
                 if (mergedBlendWeightSum > 0f)
