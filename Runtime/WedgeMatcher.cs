@@ -43,7 +43,10 @@ namespace Meshia.MeshSimplification
             {
                 var wedges = Triangles[triangle];
                 var geometry = GetGeometryTriangle(wedges, GeometryParents);
-                if (!math.any(geometry == survivingGeometryVertex)) continue;
+                if (math.all(geometry != survivingGeometryVertex))
+                {
+                    continue;
+                }
                 var pair = new int2(WedgeAt(wedges, geometry, absorbedGeometryVertex),
                     WedgeAt(wedges, geometry, survivingGeometryVertex));
                 if (pairs.Length == 0)
@@ -52,9 +55,15 @@ namespace Meshia.MeshSimplification
                     continue;
                 }
 
-                var same = pairs[0] == pair;
-                if (!math.any(same)) pairs.Add(pair);
-                else if (!math.all(same)) pairs.Clear();
+                var different = pairs[0] != pair;
+                if (math.all(different))
+                {
+                    pairs.Add(pair);
+                }
+                else if (math.any(different))
+                {
+                    pairs.Clear();
+                }
                 break;
             } while (GeometryFaces.TryGetNextValue(out triangle, ref iterator));
             return new WedgeMatches(pairs);

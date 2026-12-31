@@ -429,7 +429,7 @@ namespace Meshia.MeshSimplification
         {
             var wedgePosition = VertexPositionBuffer[wedge];
             var displacement = collapsePosition - wedgePosition;
-            if (!math.any(displacement != 0f))
+            if (math.all(displacement == 0f))
             {
                 return;
             }
@@ -475,7 +475,7 @@ namespace Meshia.MeshSimplification
         {
             var wedgePosition = VertexPositionBuffer[wedge];
             var displacement = collapsePosition - wedgePosition;
-            if (!math.any(displacement != 0f))
+            if (math.all(displacement == 0f))
             {
                 return;
             }

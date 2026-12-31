@@ -282,7 +282,10 @@ namespace Meshia.MeshSimplification
         {
             var originalNormal = TriangleNormals[triangleIndex];
             // No reference orientation exists for a face with an invalid original plane.
-            if (!math.any(originalNormal != float3.zero)) return true;
+            if (math.all(originalNormal == float3.zero))
+            {
+                return true;
+            }
 
             var normal = math.normalize(math.cross(nextPosition - position, lastPosition - position));
             return math.dot(originalNormal, normal) >= Options.MinNormalDot;

@@ -71,7 +71,7 @@ namespace Meshia.MeshSimplification
             {
                 var wedges = Triangles[triangleIndex];
                 var geometry = WedgeMatcher.GetGeometryTriangle(wedges, geometryParents);
-                if (!math.any(geometry == survivingGeometryVertex))
+                if (math.all(geometry != survivingGeometryVertex))
                 {
                     continue;
                 }
@@ -88,12 +88,12 @@ namespace Meshia.MeshSimplification
                 }
                 else
                 {
-                    var same = pairs[0] == pair;
-                    if (!math.any(same))
+                    var different = pairs[0] != pair;
+                    if (math.all(different))
                     {
                         pairs.Add(pair);
                     }
-                    else if (!math.all(same))
+                    else if (math.any(different))
                     {
                         pairs.Clear();
                     }
@@ -170,7 +170,7 @@ namespace Meshia.MeshSimplification
             foreach (int removedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
                 // Only faces containing both endpoints disappear.
-                if (!math.any(GetGeometryTriangle(removedTriangleIndex) == survivingGeometryVertex))
+                if (math.all(GetGeometryTriangle(removedTriangleIndex) != survivingGeometryVertex))
                 {
                     continue;
                 }
@@ -245,7 +245,7 @@ namespace Meshia.MeshSimplification
             {
                 // The replaced wedge is already on the absorbed endpoint.
                 // Its face disappears only if it also contains the surviving endpoint.
-                if (!math.any(GetGeometryTriangle(wedgeContainingTriangleIndex) == survivingGeometryVertex))
+                if (math.all(GetGeometryTriangle(wedgeContainingTriangleIndex) != survivingGeometryVertex))
                 {
                     return true;
                 }
