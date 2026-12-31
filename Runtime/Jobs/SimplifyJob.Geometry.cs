@@ -35,11 +35,21 @@ namespace Meshia.MeshSimplification
             Factory = MergeFactory,
         };
 
+        /// <summary>Edge directions relative to the shared vertex being checked.</summary>
+        [System.Flags]
+        enum GeometryEdgeDirections
+        {
+            None = 0,
+            FromCenter = 1,
+            ToCenter = 2,
+            Both = FromCenter | ToCenter,
+        }
+
         /// <summary>
-        /// Collects directed edge incidences around a shared vertex. Returns false for a degenerate
-        /// face or repeated incidence in the same direction.
+        /// Collects edge directions from triangles containing a shared vertex.
+        /// Returns false if a triangle has repeated geometry vertices or an edge repeats a direction.
         /// </summary>
-        readonly bool ReadGeometryFan(int geometryVertex, NativeHashMap<int, int> neighborIncidences)
+        readonly bool TryCollectGeometryVertexEdgeDirections(int geometryVertex, NativeHashMap<int, GeometryEdgeDirections> edgeDirectionsByNeighbor)
         {
             using var seenWedgeTriangles = new NativeHashSet<int3>(16, Allocator.Temp);
             foreach (int triangleIndex in GeometryFaces.GetValuesForKey(geometryVertex))
@@ -55,22 +65,27 @@ namespace Meshia.MeshSimplification
                     geometryTriangle.y == geometryTriangle.z || geometryTriangle.z == geometryTriangle.x;
                 if (hasRepeatedVertex) return false;
                 int centerCornerIndex = geometryTriangle.x == geometryVertex ? 0 : geometryTriangle.y == geometryVertex ? 1 : 2;
-                bool hasDuplicateFanDirection = !AddFanEdge(neighborIncidences, geometryTriangle[(centerCornerIndex + 1) % 3], 1) ||
-                    !AddFanEdge(neighborIncidences, geometryTriangle[(centerCornerIndex + 2) % 3], 2);
-                if (hasDuplicateFanDirection) return false;
+                bool hasRepeatedEdgeDirection = !TryRecordGeometryEdgeDirection(
+                    edgeDirectionsByNeighbor, geometryTriangle[(centerCornerIndex + 1) % 3], GeometryEdgeDirections.FromCenter) ||
+                    !TryRecordGeometryEdgeDirection(
+                        edgeDirectionsByNeighbor, geometryTriangle[(centerCornerIndex + 2) % 3], GeometryEdgeDirections.ToCenter);
+                if (hasRepeatedEdgeDirection) return false;
             }
             return true;
         }
 
         /// <summary>
-        /// Records one direction of an edge in the fan. Returns false if that direction is already
-        /// present.
+        /// Records an edge direction relative to the shared vertex.
+        /// Returns false if the direction is already recorded for that neighbor.
         /// </summary>
-        static bool AddFanEdge(NativeHashMap<int, int> neighborIncidences, int neighborGeometryVertex, int directionMask)
+        static bool TryRecordGeometryEdgeDirection(
+            NativeHashMap<int, GeometryEdgeDirections> edgeDirectionsByNeighbor,
+            int neighborGeometryVertex,
+            GeometryEdgeDirections direction)
         {
-            neighborIncidences.TryGetValue(neighborGeometryVertex, out int recordedDirections);
-            if ((recordedDirections & directionMask) != 0) return false;
-            neighborIncidences[neighborGeometryVertex] = recordedDirections | directionMask;
+            edgeDirectionsByNeighbor.TryGetValue(neighborGeometryVertex, out GeometryEdgeDirections recordedDirections);
+            if ((recordedDirections & direction) != GeometryEdgeDirections.None) return false;
+            edgeDirectionsByNeighbor[neighborGeometryVertex] = recordedDirections | direction;
             return true;
         }
 
@@ -85,24 +100,24 @@ namespace Meshia.MeshSimplification
                 GeometryVersions[absorbedGeometryVertex] != merge.VertexBVersion ||
                     GeometryLocked.IsSet(absorbedGeometryVertex);
             if (mergeIsStaleOrAbsorbedVertexIsLocked) return false;
-            using var survivingVertexFan = new NativeHashMap<int, int>(16, Allocator.Temp);
-            using var absorbedVertexFan = new NativeHashMap<int, int>(16, Allocator.Temp);
-            bool hasInvalidEndpointFan = !GeometryFaces.ContainsKey(survivingGeometryVertex) ||
+            using var survivingVertexEdgeDirections = new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp);
+            using var absorbedVertexEdgeDirections = new NativeHashMap<int, GeometryEdgeDirections>(16, Allocator.Temp);
+            bool hasInvalidEndpointEdgeDirections = !GeometryFaces.ContainsKey(survivingGeometryVertex) ||
                 !GeometryFaces.ContainsKey(absorbedGeometryVertex) ||
-                !ReadGeometryFan(survivingGeometryVertex, survivingVertexFan) ||
-                    !ReadGeometryFan(absorbedGeometryVertex, absorbedVertexFan);
-            if (hasInvalidEndpointFan) return false;
-            if (!survivingVertexFan.TryGetValue(absorbedGeometryVertex, out int collapseEdgeDirections)) return false;
+                !TryCollectGeometryVertexEdgeDirections(survivingGeometryVertex, survivingVertexEdgeDirections) ||
+                    !TryCollectGeometryVertexEdgeDirections(absorbedGeometryVertex, absorbedVertexEdgeDirections);
+            if (hasInvalidEndpointEdgeDirections) return false;
+            if (!survivingVertexEdgeDirections.TryGetValue(absorbedGeometryVertex, out GeometryEdgeDirections collapseEdgeDirections)) return false;
             int survivingBoundaryEdgeCount = 0, absorbedBoundaryEdgeCount = 0, sharedNeighborCount = 0;
-            foreach (var entry in survivingVertexFan)
+            foreach (var entry in survivingVertexEdgeDirections)
             {
                 // An interior edge has both direction bits set.
-                if (entry.Value != 3) survivingBoundaryEdgeCount++;
-                if (absorbedVertexFan.ContainsKey(entry.Key)) sharedNeighborCount++;
+                if (entry.Value != GeometryEdgeDirections.Both) survivingBoundaryEdgeCount++;
+                if (absorbedVertexEdgeDirections.ContainsKey(entry.Key)) sharedNeighborCount++;
             }
-            foreach (var entry in absorbedVertexFan)
-                if (entry.Value != 3) absorbedBoundaryEdgeCount++;
-            bool isInteriorEdge = collapseEdgeDirections == 3;
+            foreach (var entry in absorbedVertexEdgeDirections)
+                if (entry.Value != GeometryEdgeDirections.Both) absorbedBoundaryEdgeCount++;
+            bool isInteriorEdge = collapseEdgeDirections == GeometryEdgeDirections.Both;
             bool joinsBoundaryVerticesAcrossInterior = isInteriorEdge &&
                 survivingBoundaryEdgeCount != 0 && absorbedBoundaryEdgeCount != 0;
             bool hasUnexpectedSharedNeighborCount = sharedNeighborCount != (isInteriorEdge ? 2 : 1);
@@ -116,8 +131,8 @@ namespace Meshia.MeshSimplification
                 if (math.any(absorbedGeometryTriangle == survivingGeometryVertex)) continue;
                 int absorbedCornerIndex = absorbedGeometryTriangle.x == absorbedGeometryVertex ? 0 : absorbedGeometryTriangle.y == absorbedGeometryVertex ? 1 : 2;
                 int firstLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 1) % 3], secondLinkVertex = absorbedGeometryTriangle[(absorbedCornerIndex + 2) % 3];
-                if (!survivingVertexFan.ContainsKey(firstLinkVertex) ||
-                    !survivingVertexFan.ContainsKey(secondLinkVertex)) continue;
+                if (!survivingVertexEdgeDirections.ContainsKey(firstLinkVertex) ||
+                    !survivingVertexEdgeDirections.ContainsKey(secondLinkVertex)) continue;
                 foreach (int survivingTriangleIndex in GeometryFaces.GetValuesForKey(survivingGeometryVertex))
                 {
                     var survivingGeometryTriangle = GeometryTriangle(survivingTriangleIndex);
