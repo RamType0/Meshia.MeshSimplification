@@ -64,105 +64,109 @@ namespace Meshia.MeshSimplification
         internal readonly int CountRemovedVertices(int survivingGeometryVertex, int absorbedGeometryVertex)
         {
             if (!TryCollectDisappearingEdgeData(survivingGeometryVertex, absorbedGeometryVertex,
-                out var edgeFaces, out var edgeWedges, out var pairs))
+                out var disappearingTriangleIndices, out var wedgesOnDisappearingTriangles,
+                out var wedgeReplacements))
             {
                 return CountBaseline(survivingGeometryVertex, absorbedGeometryVertex);
             }
 
-            if (edgeFaces.Length == 0)
+            if (disappearingTriangleIndices.Length == 0)
             {
                 return 0;
             }
 
-            int firstFace = edgeFaces[0];
-            int secondFace = edgeFaces.Length == 2 ? edgeFaces[1] : -1;
-            int removedCount = 0;
-            for (int i = 0; i < edgeWedges.Length; i++)
+            int firstDisappearingTriangleIndex = disappearingTriangleIndices[0];
+            int secondDisappearingTriangleIndex = disappearingTriangleIndices.Length == 2 ? disappearingTriangleIndices[1] : -1;
+            int removedWedgeCount = 0;
+            for (int wedgeListIndex = 0; wedgeListIndex < wedgesOnDisappearingTriangles.Length; wedgeListIndex++)
             {
-                int wedge = edgeWedges[i];
-                bool isReplaced = false;
-                int incomingWedge = -1;
-                for (int j = 0; j < pairs.Length; j++)
+                int wedgeIndex = wedgesOnDisappearingTriangles[wedgeListIndex];
+                bool isReplacedWedge = false;
+                int incomingReplacedWedgeIndex = -1;
+                for (int replacementIndex = 0; replacementIndex < wedgeReplacements.Length; replacementIndex++)
                 {
-                    var pair = pairs[j];
-                    isReplaced |= pair.x == wedge;
-                    if (pair.y == wedge)
+                    var replacementPair = wedgeReplacements[replacementIndex];
+                    isReplacedWedge |= replacementPair.x == wedgeIndex;
+                    if (replacementPair.y == wedgeIndex)
                     {
-                        incomingWedge = pair.x;
+                        incomingReplacedWedgeIndex = replacementPair.x;
                     }
                 }
-                if (isReplaced)
+                if (isReplacedWedge)
                 {
-                    removedCount++;
+                    removedWedgeCount++;
                     continue;
                 }
-                if (HasFaceOutsideEdge(wedge, firstFace, secondFace))
-                {
-                    continue;
-                }
-                if (incomingWedge >= 0 && HasFaceOutsideEdge(incomingWedge, firstFace, secondFace))
+                if (HasFaceOutsideEdge(wedgeIndex, firstDisappearingTriangleIndex, secondDisappearingTriangleIndex))
                 {
                     continue;
                 }
-                removedCount++;
+                if (incomingReplacedWedgeIndex >= 0 &&
+                    HasFaceOutsideEdge(incomingReplacedWedgeIndex, firstDisappearingTriangleIndex, secondDisappearingTriangleIndex))
+                {
+                    continue;
+                }
+                removedWedgeCount++;
             }
-            return removedCount;
+            return removedWedgeCount;
         }
 
         /// <summary>Collects disappearing face indices, unique wedges, and accepted wedge replacements.</summary>
         /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
         /// <param name="absorbedGeometryVertex">Shared geometry vertex that is absorbed.</param>
-        /// <param name="edgeFaces">Indices of the faces that disappear.</param>
-        /// <param name="edgeWedges">Unique wedges referenced by those faces.</param>
-        /// <param name="pairs">Accepted pairs from absorbed wedges to surviving wedges.</param>
+        /// <param name="disappearingTriangleIndices">Indices of the faces that disappear.</param>
+        /// <param name="wedgesOnDisappearingTriangles">Unique wedges referenced by those faces.</param>
+        /// <param name="wedgeReplacements">Accepted pairs from absorbed wedges to surviving wedges.</param>
         /// <returns>False if more than two faces disappear or a disappearing face repeats a geometry vertex. Ignore the outputs on failure.</returns>
         readonly bool TryCollectDisappearingEdgeData(int survivingGeometryVertex, int absorbedGeometryVertex,
-            out FixedList32Bytes<int> edgeFaces, out FixedList32Bytes<int> edgeWedges, out FixedList32Bytes<int2> pairs)
+            out FixedList32Bytes<int> disappearingTriangleIndices, out FixedList32Bytes<int> wedgesOnDisappearingTriangles,
+            out FixedList32Bytes<int2> wedgeReplacements)
         {
-            var geometryParents = GeometryParents.AsArray().AsReadOnlySpan();
-            edgeFaces = default;
-            edgeWedges = default;
-            pairs = default;
-            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
+            var geometryVertexByWedge = GeometryParents.AsArray().AsReadOnlySpan();
+            disappearingTriangleIndices = default;
+            wedgesOnDisappearingTriangles = default;
+            wedgeReplacements = default;
+            foreach (int absorbedVertexTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
-                var wedges = Triangles[triangleIndex];
-                var geometry = WedgeMatcher.GetGeometryTriangle(wedges, geometryParents);
-                if (math.all(geometry != survivingGeometryVertex))
+                var triangleWedgeIndices = Triangles[absorbedVertexTriangleIndex];
+                var triangleGeometryVertices = WedgeMatcher.GetGeometryTriangle(triangleWedgeIndices, geometryVertexByWedge);
+                if (math.all(triangleGeometryVertices != survivingGeometryVertex))
                 {
                     continue;
                 }
-                if (edgeFaces.Length == 2 || MeshDataHelpers.HasRepeatedTriangleVertex(geometry))
+                if (disappearingTriangleIndices.Length == 2 || MeshDataHelpers.HasRepeatedTriangleVertex(triangleGeometryVertices))
                 {
                     return false;
                 }
-                edgeFaces.Add(triangleIndex);
-                var pair = new int2(wedges[geometry.IndexOf(absorbedGeometryVertex)],
-                    wedges[geometry.IndexOf(survivingGeometryVertex)]);
-                if (edgeFaces.Length == 1)
+                disappearingTriangleIndices.Add(absorbedVertexTriangleIndex);
+                var candidateReplacementPair = new int2(triangleWedgeIndices[triangleGeometryVertices.IndexOf(absorbedGeometryVertex)],
+                    triangleWedgeIndices[triangleGeometryVertices.IndexOf(survivingGeometryVertex)]);
+                if (disappearingTriangleIndices.Length == 1)
                 {
-                    pairs.Add(pair);
+                    wedgeReplacements.Add(candidateReplacementPair);
                 }
                 else
                 {
-                    var different = pairs[0] != pair;
-                    if (math.all(different))
+                    var replacementEndpointDifferences = wedgeReplacements[0] != candidateReplacementPair;
+                    if (math.all(replacementEndpointDifferences))
                     {
-                        pairs.Add(pair);
+                        wedgeReplacements.Add(candidateReplacementPair);
                     }
-                    else if (math.any(different))
+                    else if (math.any(replacementEndpointDifferences))
                     {
-                        pairs.Clear();
+                        wedgeReplacements.Clear();
                     }
                 }
 
-                for (int corner = 0; corner < 3; corner++)
+                for (int cornerIndex = 0; cornerIndex < 3; cornerIndex++)
                 {
-                    int wedge = wedges[corner];
-                    bool alreadyCollected = false;
-                    for (int i = 0; i < edgeWedges.Length; i++) alreadyCollected |= edgeWedges[i] == wedge;
-                    if (!alreadyCollected)
+                    int wedgeIndex = triangleWedgeIndices[cornerIndex];
+                    bool isWedgeAlreadyCollected = false;
+                    for (int collectedWedgeIndex = 0; collectedWedgeIndex < wedgesOnDisappearingTriangles.Length; collectedWedgeIndex++)
+                        isWedgeAlreadyCollected |= wedgesOnDisappearingTriangles[collectedWedgeIndex] == wedgeIndex;
+                    if (!isWedgeAlreadyCollected)
                     {
-                        edgeWedges.Add(wedge);
+                        wedgesOnDisappearingTriangles.Add(wedgeIndex);
                     }
                 }
             }
