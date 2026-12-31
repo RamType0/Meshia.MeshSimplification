@@ -71,11 +71,15 @@ namespace Meshia.MeshSimplification
 
         internal float ComputeBoneWeightCost(int2 vertices)
         {
-            if (!(BoneWeightDifferenceCost > 0 && math.isfinite(BoneWeightDifferenceCost)) ||
+            // Require a positive, finite cost multiplier; NaN disables this penalty.
+            bool hasValidCostMultiplier = BoneWeightDifferenceCost > 0 && math.isfinite(BoneWeightDifferenceCost);
+            if (!hasValidCostMultiplier ||
                 VertexPositionBuffer.Length == 0 ||
                 VertexBlendWeightBuffer.Length == 0 ||
                 VertexBlendWeightBuffer.Length != VertexBlendIndicesBuffer.Length)
+            {
                 return 0;
+            }
 
             var dimension = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
             if (dimension <= 0)
@@ -90,17 +94,23 @@ namespace Meshia.MeshSimplification
             var sumX = SumWeights(blendWeightsX);
             var sumY = SumWeights(blendWeightsY);
 
-            // Without two valid distributions, there is no weight transition to measure.
-            if (!(sumX > 0 && sumY > 0 && math.isfinite(sumX) && math.isfinite(sumY)))
+            // Both totals must be positive and finite before normalizing; NaN is invalid.
+            bool canNormalizeWeights = sumX > 0 && sumY > 0 && math.isfinite(sumX) && math.isfinite(sumY);
+            if (!canNormalizeWeights)
+            {
                 return 0;
+            }
 
             // For normalized distributions, half the L1 distance is 1 minus their overlap.
             // Positive influences are unique per bone after preprocessing and each merge.
             var overlap = 0f;
             for (var i = 0; i < dimension; i++)
             {
+                // Only positive weights can overlap; ignore NaN.
                 if (!(blendWeightsX[i] > 0f))
+                {
                     continue;
+                }
 
                 var bone = blendIndicesX[i];
                 for (var j = 0; j < dimension; j++)

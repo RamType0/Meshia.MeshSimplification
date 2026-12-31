@@ -137,7 +137,11 @@ namespace Meshia.MeshSimplification
                 int x = vertexA * stride + i;
                 if (VertexBlendWeightBuffer[vertexB * stride + i] > 0f) ++positiveB;
                 float weight = VertexBlendWeightBuffer[x];
-                if (!(weight > 0f)) continue;
+                // Only positive weights affect seam matching; ignore NaN.
+                if (!(weight > 0f))
+                {
+                    continue;
+                }
                 ++positiveA;
 
                 // Duplicate positive influences were combined before this job.

@@ -71,7 +71,8 @@ namespace Meshia.MeshSimplification
 
                 var boundary0 = OpenBoundaryEdges.Contains(belongingEdges.c0);
                 var boundary1 = OpenBoundaryEdges.Contains(belongingEdges.c1);
-                if ((boundary0 || boundary1) && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
+                bool touchesOpenBoundary = boundary0 || boundary1;
+                if (touchesOpenBoundary && !MeshSimplifier.VertexHasPreserveBorderEdgesBoneIndices(vertexIndex,
                     VertexPositionBuffer.Length, VertexBlendIndicesBuffer, VertexBlendWeightBuffer,
                     PreserveBorderEdgesBoneIndices))
                 {

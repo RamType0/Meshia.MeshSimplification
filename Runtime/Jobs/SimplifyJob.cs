@@ -182,6 +182,7 @@ namespace Meshia.MeshSimplification
             {
                 if (!IsValidGeometryMerge(merge, topology)) continue;
                 // Queue order uses error per vertex, not total error.
+                // Require a cost below the budget; NaN must not pass.
                 if (!(totalError + merge.Cost < maxTotalError))
                 {
                     deferred.Add(merge);
@@ -331,7 +332,7 @@ namespace Meshia.MeshSimplification
                     (vertexA, vertexB) = (vertexB, vertexA);
                 }
 
-                if (!(shouldPreserveVertexA | shouldPreserveVertexB))
+                if (!shouldPreserveVertexA && !shouldPreserveVertexB)
                 {
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }
@@ -730,6 +731,7 @@ namespace Meshia.MeshSimplification
                 for (int a = 0; a < blendIndicesA.Length; a++)
                 {
                     ref var weightA = ref blendWeightsA[a];
+                    // Only positive weights contribute; NaN is not a valid influence.
                     if (!(weightA > 0f))
                         continue;
 
@@ -741,6 +743,7 @@ namespace Meshia.MeshSimplification
                             continue;
 
                         ref var weightB = ref blendWeightsB[b];
+                        // Ignore NaN here as well as non-positive weights.
                         if (!(weightB > 0f))
                             continue;
 

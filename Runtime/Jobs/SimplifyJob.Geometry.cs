@@ -303,8 +303,8 @@ namespace Meshia.MeshSimplification
             float edgeLengthSquared = math.lengthsq(VertexPositionBuffer[absorbedGeometryVertex] - VertexPositionBuffer[survivingGeometryVertex]);
             float edgeLerpFactor = edgeLengthSquared > 0f ? ComputeLerpFactor(survivingGeometryVertex, absorbedGeometryVertex, collapsePosition) : 0f;
             bool canUpdateSurvivingAttributes = !GeometryLocked.IsSet(survivingGeometryVertex);
-            bool needsWedgeInterpolation = canUpdateSurvivingAttributes && (math.any(survivingPositionChanged) ||
-                edgeLerpFactor != 0f);
+            bool collapseChangesAttributes = math.any(survivingPositionChanged) || edgeLerpFactor != 0f;
+            bool needsWedgeInterpolation = canUpdateSurvivingAttributes && collapseChangesAttributes;
             if (needsWedgeInterpolation)
             {
                 for (int cornerIndex = 0; cornerIndex < wedgeReplacements.Count; cornerIndex++)
@@ -529,6 +529,7 @@ namespace Meshia.MeshSimplification
             alignment = default;
             lerpFactor = default;
             float edgeLengthSquared = math.lengthsq(edge);
+            // A non-positive or non-finite length cannot be used as a divisor.
             if (!(edgeLengthSquared > 0f) || !math.isfinite(edgeLengthSquared))
             {
                 return false;
@@ -554,7 +555,7 @@ namespace Meshia.MeshSimplification
             float normalLengthSquared = math.lengthsq(normal);
             float longestEdgeLengthSquared = math.max(math.lengthsq(firstEdge),
                 math.max(math.lengthsq(secondEdge), math.lengthsq(secondEdge - firstEdge)));
-            // Skip degenerate and nearly flat triangles.
+            // Require a normal above the threshold; a NaN on either side must fail.
             if (!(normalLengthSquared > 1e-12f * longestEdgeLengthSquared * longestEdgeLengthSquared))
             {
                 return false;

@@ -132,12 +132,20 @@ namespace Meshia.MeshSimplification
                         incomingWedge = pair.x;
                     }
                 }
-                if (isReplaced ||
-                    (!HasFaceOutsideEdge(wedge, firstFace, secondFace) &&
-                     (incomingWedge < 0 || !HasFaceOutsideEdge(incomingWedge, firstFace, secondFace))))
+                if (isReplaced)
                 {
                     removedCount++;
+                    continue;
                 }
+                if (HasFaceOutsideEdge(wedge, firstFace, secondFace))
+                {
+                    continue;
+                }
+                if (incomingWedge >= 0 && HasFaceOutsideEdge(incomingWedge, firstFace, secondFace))
+                {
+                    continue;
+                }
+                removedCount++;
             }
             return removedCount;
         }
