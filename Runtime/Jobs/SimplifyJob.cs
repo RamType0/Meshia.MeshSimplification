@@ -193,9 +193,10 @@ namespace Meshia.MeshSimplification
             for (int i = 0; i < deferred.Length; i++)
             {
                 var merge = deferred[i];
-                bool isCurrent = merge.VertexA.IsCurrent(GeometryVersions[merge.VertexA.Index]) &&
-                    merge.VertexB.IsCurrent(GeometryVersions[merge.VertexB.Index]);
-                if (isCurrent) VertexMerges.Enqueue(merge);
+                if (HasValidGeometryVersion(merge))
+                {
+                    VertexMerges.Enqueue(merge);
+                }
             }
         }
 
@@ -218,7 +219,7 @@ namespace Meshia.MeshSimplification
         {
             var vertexA = merge.VertexA.Index;
             var vertexB = merge.VertexB.Index;
-            bool versionCheck = HasValidVersion(merge);
+            bool versionCheck = HasValidAttributeVersion(merge);
             if (!versionCheck)
             {
                 return false;
@@ -234,9 +235,10 @@ namespace Meshia.MeshSimplification
             return true;
         }
 
-        private readonly bool HasValidVersion(VertexMerge merge)
+        /// <summary>Checks both endpoint versions in the attribute vertex space.</summary>
+        private readonly bool HasValidAttributeVersion(VertexMerge merge)
         {
-            return merge.VertexA.IsCurrent(VertexVersions[merge.VertexA.Index]) & merge.VertexB.IsCurrent(VertexVersions[merge.VertexB.Index]);
+            return merge.IsCurrent(VertexVersions[merge.VertexA.Index], VertexVersions[merge.VertexB.Index]);
         }
 
         readonly bool WillMakeContainingTriangleFlipped(VertexMerge merge, int vertex, int opponentVertex)

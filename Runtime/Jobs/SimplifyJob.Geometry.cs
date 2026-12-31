@@ -101,6 +101,12 @@ namespace Meshia.MeshSimplification
             return true;
         }
 
+        /// <summary>Checks both endpoint versions in the shared geometry vertex space.</summary>
+        private readonly bool HasValidGeometryVersion(VertexMerge merge)
+        {
+            return merge.IsCurrent(GeometryVersions[merge.VertexA.Index], GeometryVersions[merge.VertexB.Index]);
+        }
+
         /// <summary>
         /// Checks candidate freshness, the topology of the collapsed edge, and the normals of faces
         /// that will survive.
@@ -108,9 +114,8 @@ namespace Meshia.MeshSimplification
         readonly bool IsValidGeometryMerge(VertexMerge merge, in GeometryTopologyScratch topology)
         {
             int survivingGeometryVertex = merge.VertexA.Index, absorbedGeometryVertex = merge.VertexB.Index;
-            bool mergeIsStaleOrAbsorbedVertexIsLocked = !merge.VertexA.IsCurrent(GeometryVersions[survivingGeometryVertex]) ||
-                !merge.VertexB.IsCurrent(GeometryVersions[absorbedGeometryVertex]) ||
-                    GeometryLocked.IsSet(absorbedGeometryVertex);
+            bool mergeIsStaleOrAbsorbedVertexIsLocked = !HasValidGeometryVersion(merge) ||
+                GeometryLocked.IsSet(absorbedGeometryVertex);
             if (mergeIsStaleOrAbsorbedVertexIsLocked)
             {
                 return false;

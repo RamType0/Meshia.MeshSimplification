@@ -33,6 +33,12 @@ namespace Meshia.MeshSimplification
             Priority = cost / math.max(1, removedVertexCount);
         }
 
+        /// <summary>Checks whether both endpoints still have their recorded versions.</summary>
+        public readonly bool IsCurrent(int currentVersionA, int currentVersionB)
+        {
+            return VertexA.IsCurrent(currentVersionA) & VertexB.IsCurrent(currentVersionB);
+        }
+
         public int CompareTo(VertexMerge other)
         {
             return Priority.CompareTo(other.Priority);
