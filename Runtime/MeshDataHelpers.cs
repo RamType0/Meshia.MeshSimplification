@@ -12,6 +12,14 @@ namespace Meshia.MeshSimplification
     internal static class MeshDataHelpers
     {
 
+        /// <summary>Returns whether two or more corners reference the same vertex index.</summary>
+        public static bool HasRepeatedTriangleVertex(int3 triangle) =>
+            (triangle.x == triangle.y) | (triangle.y == triangle.z) | (triangle.z == triangle.x);
+
+        /// <summary>Returns the first component index matching the value, or -1 if none matches.</summary>
+        public static int IndexOf(this int3 vector, int value) =>
+            vector.x == value ? 0 : vector.y == value ? 1 : vector.z == value ? 2 : -1;
+
         [return: AssumeRange(0, int.MaxValue)]
         public static int GetIndexCount(this Mesh.MeshData mesh)
         {

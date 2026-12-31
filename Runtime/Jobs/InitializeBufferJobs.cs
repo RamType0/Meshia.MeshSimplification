@@ -21,21 +21,6 @@ namespace Meshia.MeshSimplification
         }
     }
     [BurstCompile]
-    struct InitializeSubMeshListJob<T> : IJob
-           where T : unmanaged
-    {
-        [ReadOnly]
-        public Mesh.MeshData MeshData;
-        public NativeArrayOptions Options;
-        public NativeList<T> Buffer;
-        public void Execute()
-        {
-            Buffer.Clear();
-            Buffer.Resize(MeshData.subMeshCount, Options);
-        }
-    }
-
-    [BurstCompile]
     struct InitializeVertexBitArrayJob : IJob
     {
         [ReadOnly]

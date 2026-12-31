@@ -51,11 +51,46 @@ namespace Meshia.MeshSimplification
         };
 
 
+        public readonly float SolveOptimalPosition(float3 positionX, float3 positionY, out float3 position)
+        {
+            var determinant = Determinant1();
+            if (determinant != 0)
+            {
+                position = new float3
+                {
+                    x = -1 / determinant * Determinant2(),
+                    y = 1 / determinant * Determinant3(),
+                    z = -1 / determinant * Determinant4(),
+                };
+                return ComputeError(position);
+            }
+
+            var midpoint = (positionX + positionY) * 0.5f;
+            var errorX = ComputeError(positionX);
+            var errorY = ComputeError(positionY);
+            var errorMidpoint = ComputeError(midpoint);
+            if (errorX < errorY)
+            {
+                if (errorX < errorMidpoint)
+                {
+                    position = positionX;
+                    return errorX;
+                }
+            }
+            else if (errorY < errorMidpoint)
+            {
+                position = positionY;
+                return errorY;
+            }
+            position = midpoint;
+            return errorMidpoint;
+        }
+
         /// <summary>
         /// Determinant(0, 1, 2, 1, 4, 5, 2, 5, 7)
         /// </summary>
         /// <returns></returns>
-        public readonly float Determinant1()
+        private readonly float Determinant1()
         {
             var det =
                 m0 * m4 * m7 +
@@ -71,7 +106,7 @@ namespace Meshia.MeshSimplification
         /// Determinant(1, 2, 3, 4, 5, 6, 5, 7, 8)
         /// </summary>
         /// <returns></returns>
-        public readonly float Determinant2()
+        private readonly float Determinant2()
         {
             var det =
                 m1 * m5 * m8 +
@@ -87,7 +122,7 @@ namespace Meshia.MeshSimplification
         /// Determinant(0, 2, 3, 1, 5, 6, 2, 7, 8)
         /// </summary>
         /// <returns></returns>
-        public readonly float Determinant3()
+        private readonly float Determinant3()
         {
             var det =
                 m0 * m5 * m8 +
@@ -103,7 +138,7 @@ namespace Meshia.MeshSimplification
         /// Determinant(0, 1, 3, 1, 4, 6, 2, 5, 8)
         /// </summary>
         /// <returns></returns>
-        public readonly float Determinant4()
+        private readonly float Determinant4()
         {
             var det =
                 m0 * m4 * m8 +

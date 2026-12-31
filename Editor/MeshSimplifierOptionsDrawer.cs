@@ -21,28 +21,17 @@ namespace Meshia.MeshSimplification.Editor
 
             var languagePicker = root.Q<DropdownField>("LanguagePicker");
 
-            var enableSmartLinkToggle = root.Q<Toggle>("EnableSmartLinkToggle");
-            var smartLinkOptionsGroup = root.Q<GroupBox>("SmartLinkOptionsGroup");
 
             var resetOptionsButton = root.Q<Button>("ResetOptionsButton");
 
             LocalizationProvider.LocalizeBindedElements<MeshSimplifierOptions>(root);
-            smartLinkOptionsGroup.text = LocalizationProvider.Localization.Tr("Meshia.MeshSimplification.MeshSimplifierOptions.SmartLinkOptions");
 
             LocalizationProvider.Localization.MountLanguagePicker(languagePicker);
 
             languagePicker.RegisterValueChangedCallback(evt =>
             {
                 LocalizationProvider.LocalizeBindedElements<MeshSimplifierOptions>(root);
-                smartLinkOptionsGroup.text = LocalizationProvider.Localization.Tr("Meshia.MeshSimplification.MeshSimplifierOptions.SmartLinkOptions");
             });
-
-            enableSmartLinkToggle.RegisterValueChangedCallback(changeEvent =>
-            {
-                smartLinkOptionsGroup.style.display = changeEvent.newValue ? DisplayStyle.Flex : DisplayStyle.None;
-
-            });
-
 
             resetOptionsButton.clicked += () =>
             {
