@@ -56,7 +56,73 @@ namespace Meshia.MeshSimplification
         /// <param name="survivingGeometryVertex">Shared geometry vertex that remains.</param>
         /// <param name="absorbedGeometryVertex">Shared geometry vertex that is absorbed.</param>
         /// <returns>The wedge count used to normalize the candidate's queue priority.</returns>
+
+        /// <summary>Counts lost wedges using the collected edge faces, with the original path for unusual edges.</summary>
         internal readonly int CountRemovedVertices(int survivingGeometryVertex, int absorbedGeometryVertex)
+        {
+            var geometryParents = GeometryParents.AsArray().AsReadOnlySpan();
+            FixedList32Bytes<int> edgeFaces = default;
+            FixedList32Bytes<int> edgeWedges = default;
+            FixedList32Bytes<int2> pairs = default;
+            foreach (int triangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
+            {
+                var wedges = Triangles[triangleIndex];
+                var geometry = WedgeMatcher.GetGeometryTriangle(wedges, geometryParents);
+                if (!math.any(geometry == survivingGeometryVertex)) continue;
+                if (edgeFaces.Length == 2 || geometry.x == geometry.y || geometry.y == geometry.z || geometry.z == geometry.x)
+                    return CountBaseline(survivingGeometryVertex, absorbedGeometryVertex);
+                edgeFaces.Add(triangleIndex);
+                var pair = new int2(wedges[MeshDataHelpers.GetTriangleCornerIndex(geometry, absorbedGeometryVertex)],
+                    wedges[MeshDataHelpers.GetTriangleCornerIndex(geometry, survivingGeometryVertex)]);
+                if (edgeFaces.Length == 1) pairs.Add(pair);
+                else
+                {
+                    var same = pairs[0] == pair;
+                    if (!math.any(same)) pairs.Add(pair);
+                    else if (!math.all(same)) pairs.Clear();
+                }
+
+                for (int corner = 0; corner < 3; corner++)
+                {
+                    int wedge = wedges[corner];
+                    bool alreadyCollected = false;
+                    for (int i = 0; i < edgeWedges.Length; i++) alreadyCollected |= edgeWedges[i] == wedge;
+                    if (!alreadyCollected) edgeWedges.Add(wedge);
+                }
+            }
+            if (edgeFaces.Length == 0) return 0;
+
+            int firstFace = edgeFaces[0];
+            int secondFace = edgeFaces.Length == 2 ? edgeFaces[1] : -1;
+            int removedCount = 0;
+            for (int i = 0; i < edgeWedges.Length; i++)
+            {
+                int wedge = edgeWedges[i];
+                bool isReplaced = false;
+                int incomingWedge = -1;
+                for (int j = 0; j < pairs.Length; j++)
+                {
+                    var pair = pairs[j];
+                    isReplaced |= pair.x == wedge;
+                    if (pair.y == wedge) incomingWedge = pair.x;
+                }
+                if (isReplaced ||
+                    (!HasFaceOutsideEdge(wedge, firstFace, secondFace) &&
+                     (incomingWedge < 0 || !HasFaceOutsideEdge(incomingWedge, firstFace, secondFace))))
+                    removedCount++;
+            }
+            return removedCount;
+        }
+
+        /// <summary>Checks whether the wedge has a face outside the disappearing edge faces.</summary>
+        readonly bool HasFaceOutsideEdge(int wedge, int firstFace, int secondFace)
+        {
+            foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
+                if (triangleIndex != firstFace && triangleIndex != secondFace) return true;
+            return false;
+        }
+
+        readonly int CountBaseline(int survivingGeometryVertex, int absorbedGeometryVertex)
         {
             var wedgeMatcher = new WedgeMatcher(Triangles.AsReadOnlySpan(),
                 GeometryParents.AsArray().AsReadOnlySpan(), GeometryFaces.AsReadOnly());
