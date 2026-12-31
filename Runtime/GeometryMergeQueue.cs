@@ -288,17 +288,14 @@ namespace Meshia.MeshSimplification
         }
 
         /// <summary>
-        /// Computes and enqueues a collapse candidate, skipping missing endpoints,
-        /// pairs with two locked endpoints, and candidates with non-finite data.
+        /// Computes and enqueues a collapse candidate for endpoints found by <see cref="GetNeighbors"/>.
+        /// Skips pairs with two locked endpoints and candidates with non-finite data.
         /// </summary>
         /// <param name="firstGeometryVertex">Shared geometry vertex that survives unless only the second is locked.</param>
         /// <param name="secondGeometryVertex">Other shared geometry vertex on the edge.</param>
         public void Enqueue(int firstGeometryVertex, int secondGeometryVertex)
         {
-            bool cannotCollapseEdge = !GeometryFaces.ContainsKey(firstGeometryVertex) ||
-                !GeometryFaces.ContainsKey(secondGeometryVertex) ||
-                (GeometryLocked.IsSet(firstGeometryVertex) && GeometryLocked.IsSet(secondGeometryVertex));
-            if (cannotCollapseEdge)
+            if (GeometryLocked.IsSet(firstGeometryVertex) && GeometryLocked.IsSet(secondGeometryVertex))
             {
                 return;
             }
