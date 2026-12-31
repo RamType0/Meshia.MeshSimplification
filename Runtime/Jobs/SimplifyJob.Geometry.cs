@@ -64,8 +64,7 @@ namespace Meshia.MeshSimplification
                     continue;
                 }
                 var geometryTriangle = GeometryTriangle(triangleIndex);
-                bool hasRepeatedVertex = geometryTriangle.x == geometryTriangle.y ||
-                    geometryTriangle.y == geometryTriangle.z || geometryTriangle.z == geometryTriangle.x;
+                bool hasRepeatedVertex = MeshDataHelpers.HasRepeatedTriangleVertex(geometryTriangle);
                 if (hasRepeatedVertex)
                 {
                     return false;

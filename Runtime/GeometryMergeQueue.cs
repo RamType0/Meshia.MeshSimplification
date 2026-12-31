@@ -75,7 +75,7 @@ namespace Meshia.MeshSimplification
                 {
                     continue;
                 }
-                if (edgeFaces.Length == 2 || geometry.x == geometry.y || geometry.y == geometry.z || geometry.z == geometry.x)
+                if (edgeFaces.Length == 2 || MeshDataHelpers.HasRepeatedTriangleVertex(geometry))
                 {
                     return CountBaseline(survivingGeometryVertex, absorbedGeometryVertex);
                 }

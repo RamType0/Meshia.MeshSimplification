@@ -66,7 +66,7 @@ namespace Meshia.MeshSimplification
             using var seenRawFaces = new NativeHashSet<int3>(Triangles.Length, Allocator.Temp);
             foreach (var triangle in Triangles)
             {
-                var isDegeneratedTriangle = triangle.x == triangle.y || triangle.y == triangle.z || triangle.z == triangle.x;
+                var isDegeneratedTriangle = MeshDataHelpers.HasRepeatedTriangleVertex(triangle);
                 if (isDegeneratedTriangle)
                 {
                     continue;

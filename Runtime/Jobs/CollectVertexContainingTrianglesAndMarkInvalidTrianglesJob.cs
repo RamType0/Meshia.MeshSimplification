@@ -20,7 +20,7 @@ namespace Meshia.MeshSimplification
             {
                 var vertices = Triangles[triangle];
 
-                if (vertices.x == vertices.y | vertices.y == vertices.z | vertices.z == vertices.x)
+                if (MeshDataHelpers.HasRepeatedTriangleVertex(vertices))
                 {
                     TriangleIsDiscardedBits.Set(triangle, true);
                 }
