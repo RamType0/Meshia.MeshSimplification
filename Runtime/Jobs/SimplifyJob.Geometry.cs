@@ -184,16 +184,15 @@ namespace Meshia.MeshSimplification
                 return false;
             }
 
-            return !HasSharedGeometryLinkEdge(
+            return !HasSameDirectionSharedGeometryLinkEdge(
                 survivingGeometryVertex, absorbedGeometryVertex, survivingVertexEdgeDirections);
         }
 
-        /// <summary>Checks whether the endpoints share an edge opposite them in their triangles.</summary>
-        readonly bool HasSharedGeometryLinkEdge(int survivingGeometryVertex, int absorbedGeometryVertex,
+        /// <summary>Checks whether surviving triangles would overlap with the same winding after the collapse.</summary>
+        readonly bool HasSameDirectionSharedGeometryLinkEdge(int survivingGeometryVertex, int absorbedGeometryVertex,
             NativeHashMap<int, GeometryEdgeDirections> survivingVertexEdgeDirections)
         {
-            // The full link condition also excludes a shared *edge* of the links
-            // (e.g. collapsing an edge of a tetrahedron).
+            // Opposite winding is allowed: the overlapping triangles face opposite sides.
             foreach (int absorbedTriangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
             {
                 var absorbedGeometryTriangle = GeometryTriangle(absorbedTriangleIndex);
@@ -211,9 +210,10 @@ namespace Meshia.MeshSimplification
                 foreach (int survivingTriangleIndex in GeometryFaces.GetValuesForKey(survivingGeometryVertex))
                 {
                     var survivingGeometryTriangle = GeometryTriangle(survivingTriangleIndex);
-                    bool sharesLinkEdge = math.any(survivingGeometryTriangle == firstLinkVertex) &&
-                        math.any(survivingGeometryTriangle == secondLinkVertex);
-                    if (sharesLinkEdge)
+                    int firstLinkCornerIndex = survivingGeometryTriangle.IndexOf(firstLinkVertex);
+                    bool sharesLinkEdgeInSameDirection = firstLinkCornerIndex >= 0 &&
+                        survivingGeometryTriangle[(firstLinkCornerIndex + 1) % 3] == secondLinkVertex;
+                    if (sharesLinkEdgeInSameDirection)
                     {
                         return true;
                     }
