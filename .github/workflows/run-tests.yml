@@ -26,12 +26,10 @@ env:
  PROJECT_PATH: .
  WEEKLY_BASE_BRANCH: develop
  PACKAGE_PATH: ./Packages/${{ github.event.repository.name }}
- UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
- UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
- UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
- 
+
 jobs:
  resolve-unity-versions:
+   if: github.event_name != 'schedule' || !github.event.repository.fork
    runs-on: ubuntu-latest
    permissions:
      contents: read
@@ -159,6 +157,9 @@ jobs:
      - uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
        id: tests
        env:
+         UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+         UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+         UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
          # latest-release lookup reads the environment, not the reporting input.
          GITHUB_TOKEN: ${{ github.token }}
        with:
@@ -213,7 +214,8 @@ jobs:
            exit 0
          fi
          branch="ci/weekly-unity-${TESTED_COMMIT:0:12}-$(printf %s "$TESTED_VERSIONS" | sha256sum | cut -c1-12)"
-         if [[ -n "$(gh pr list --state open --base "$BASE_BRANCH" --head "$branch" --json number --jq '.[].number')" ]]; then
+         existing_pr="$(gh pr list --state open --base "$BASE_BRANCH" --head "$branch" --json number --jq '.[].number')"
+         if [[ -n "$existing_pr" ]]; then
            echo 'An update PR already exists for this tested revision.'
            exit 0
          fi
@@ -222,7 +224,8 @@ jobs:
          git switch -c "$branch"
          git add .github/unity-versions.json
          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update tested Unity patches'
-         if [[ -n "$(git ls-remote origin "refs/heads/$branch")" ]]; then
+         remote_branch="$(git ls-remote origin "refs/heads/$branch")"
+         if [[ -n "$remote_branch" ]]; then
            git fetch origin "refs/heads/$branch"
            git diff --exit-code HEAD FETCH_HEAD
          else
