@@ -99,7 +99,8 @@ jobs:
 
  test:
    needs: resolve-unity-versions
-   if: github.event_name != 'workflow_run'
+   # The approval job is intentionally skipped on ordinary runs.
+   if: ${{ !cancelled() && github.event_name != 'workflow_run' && needs.resolve-unity-versions.result == 'success' }}
    uses: ./.github/workflows/unity-test-matrix.yml
    permissions:
      contents: read
