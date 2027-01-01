@@ -28,7 +28,10 @@ env:
 
 jobs:
  resolve-unity-versions:
-   if: github.event_name != 'schedule' || !github.event.repository.fork
+   # Fork PRs cannot access the base repository's Unity settings and license.
+   if: >-
+     (github.event_name != 'schedule' || !github.event.repository.fork) &&
+     (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
    runs-on: ubuntu-latest
    permissions:
      contents: read
@@ -191,7 +194,7 @@ jobs:
  unity-ci-result:
    name: Unity CI Result
    needs: [resolve-unity-versions, test]
-   if: ${{ always() && (github.event_name != 'schedule' || !github.event.repository.fork) }}
+   if: ${{ always() && needs.resolve-unity-versions.result != 'skipped' }}
    runs-on: ubuntu-latest
    permissions: {}
    steps:
@@ -217,3 +220,13 @@ jobs:
              echo 'To adopt these versions, set the repository Actions variable `UNITY_SUPPORTED_VERSIONS` to the JSON above.'
            fi
          } >> "$GITHUB_STEP_SUMMARY"
+
+ fork-pr-unity-notice:
+   name: Explain Unity test availability on fork PRs
+   if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+   runs-on: ubuntu-latest
+   permissions: {}
+   steps:
+     - name: Report that Unity tests did not run
+       run: |
+         echo 'Unity tests were not run: repository Unity settings and license secrets are unavailable to fork pull requests.' >> "$GITHUB_STEP_SUMMARY"
