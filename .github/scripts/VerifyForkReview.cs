@@ -17,16 +17,15 @@ try
         throw new InvalidDataException("Missing or unexpected review artifact.");
     }
 
-    var (pr, reviewId) = await ReadReviewSignalAsync($"{repo}/actions/artifacts/{artifact.Id}/zip");
+    var (pullNumber, reviewId) = await ReadApiResponseAsync(
+        $"{repo}/actions/artifacts/{artifact.Id}/zip", ReadReviewSignal);
     var reviewerId = RequireId("REVIEWER_ID");
-    var endpoint = $"{repo}/pulls/{pr}";
-    var pages = await GetJsonAsync($"{endpoint}/reviews?per_page=100", json.ReviewPages, "--paginate", "--slurp");
+    var pullEndpoint = $"{repo}/pulls/{pullNumber}";
+    var pages = await GetJsonAsync($"{pullEndpoint}/reviews?per_page=100", json.ReviewPages, "--paginate", "--slurp");
     var latest = pages.SelectMany(page => page)
         .Where(review => review.User?.Id == reviewerId &&
             review.State is "APPROVED" or "CHANGES_REQUESTED" or "DISMISSED")
-        .OrderByDescending(review => review.SubmittedAt ?? throw new InvalidDataException("Missing review submission time."))
-        .ThenByDescending(review => review.Id)
-        .FirstOrDefault();
+        .MaxBy(review => (review.SubmittedAt ?? throw new InvalidDataException("Missing review submission time."), review.Id));
     if (latest is not { State: "APPROVED", User: { } reviewer, SubmittedAt: { } submittedAt } ||
         latest.Id != reviewId || submittedAt > DateTimeOffset.Parse(RequireEnvironment("SIGNAL_CREATED_AT")))
     {
@@ -39,7 +38,7 @@ try
         throw new InvalidDataException("Reviewer must have Write or higher access to the base repository.");
     }
 
-    var pull = await GetJsonAsync(endpoint, json.PullRequest);
+    var pull = await GetJsonAsync(pullEndpoint, json.PullRequest);
     var baseRepoId = RequireId("BASE_REPO_ID");
     var sha = pull.Head.Sha;
     if (pull.State != "open" || pull.Draft || pull.User.Id == reviewerId ||
@@ -71,19 +70,19 @@ static string RequireEnvironment(string name) => Environment.GetEnvironmentVaria
 
 static long RequireId(string name) => long.Parse(RequireEnvironment(name));
 
-static async Task<(long PullRequest, long Review)> ReadReviewSignalAsync(string endpoint)
+/// <summary>Reads only the bounded identifier entry without extracting the untrusted archive.</summary>
+static (long PullRequest, long Review) ReadReviewSignal(Stream data)
 {
-    using var data = await GetApiResponseAsync(endpoint);
-    using var archive = new ZipArchive(data, ZipArchiveMode.Read);
+    using var archive = new ZipArchive(data, ZipArchiveMode.Read, leaveOpen: true);
     if (archive.Entries is not [var entry] || entry.FullName != "review.txt" || entry.Length > 64)
     {
         throw new InvalidDataException("Unexpected review artifact contents.");
     }
 
     using var payload = entry.Open();
-    var buffer = new byte[65];
-    var count = await payload.ReadAtLeastAsync(buffer, buffer.Length, false);
-    var match = Regex.Match(Encoding.ASCII.GetString(buffer, 0, count), @"\A([1-9][0-9]{0,17}) ([1-9][0-9]{0,17})\n\z");
+    Span<byte> buffer = stackalloc byte[65];
+    var count = payload.ReadAtLeast(buffer, buffer.Length, false);
+    var match = Regex.Match(Encoding.ASCII.GetString(buffer[..count]), @"\A([1-9][0-9]{0,17}) ([1-9][0-9]{0,17})\n\z");
     if (!match.Success)
     {
         throw new InvalidDataException("Invalid review identifiers.");
@@ -92,41 +91,32 @@ static async Task<(long PullRequest, long Review)> ReadReviewSignalAsync(string 
     return (long.Parse(match.Groups[1].Value), long.Parse(match.Groups[2].Value));
 }
 
-static async Task<T> GetJsonAsync<T>(string endpoint, JsonTypeInfo<T> type, params string[] options) where T : class
-{
-    using var data = await GetApiResponseAsync(endpoint, options);
-    return await JsonSerializer.DeserializeAsync(data, type)
-        ?? throw new InvalidDataException("Missing GitHub API response body.");
-}
+static Task<T> GetJsonAsync<T>(string endpoint, JsonTypeInfo<T> type, params string[] options) where T : class =>
+    ReadApiResponseAsync(endpoint, data => JsonSerializer.Deserialize(data, type)
+        ?? throw new InvalidDataException("Missing GitHub API response body."), options);
 
-/// <summary>Returns the GitHub CLI response at position zero; the caller owns the stream.</summary>
-static async Task<MemoryStream> GetApiResponseAsync(string endpoint, params string[] options)
+/// <summary>Parses the buffered CLI response only after gh has exited successfully.</summary>
+static async Task<T> ReadApiResponseAsync<T>(string endpoint, Func<Stream, T> parse, params string[] options)
 {
     var start = new ProcessStartInfo("gh") { RedirectStandardOutput = true, UseShellExecute = false };
-    foreach (var argument in (string[])["api", ..options, endpoint])
+    start.ArgumentList.Add("api");
+    foreach (var option in options)
     {
-        start.ArgumentList.Add(argument);
+        start.ArgumentList.Add(option);
     }
+    start.ArgumentList.Add(endpoint);
 
     using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start gh.");
-    var data = new MemoryStream();
-    try
+    using var data = new MemoryStream();
+    await process.StandardOutput.BaseStream.CopyToAsync(data);
+    await process.WaitForExitAsync();
+    if (process.ExitCode != 0)
     {
-        await process.StandardOutput.BaseStream.CopyToAsync(data);
-        await process.WaitForExitAsync();
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"GitHub API request failed: {endpoint}.");
-        }
+        throw new InvalidOperationException($"GitHub API request failed: {endpoint}.");
+    }
 
-        data.Position = 0;
-        return data;
-    }
-    catch
-    {
-        data.Dispose();
-        throw;
-    }
+    data.Position = 0;
+    return parse(data);
 }
 
 internal sealed record ArtifactList(Artifact[] Artifacts);
