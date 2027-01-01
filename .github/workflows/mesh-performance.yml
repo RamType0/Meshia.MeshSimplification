@@ -64,7 +64,7 @@ jobs:
             package="$project/Packages/com.ramtype0.meshia.mesh-simplification"
             mkdir -p "$package"
             tar --exclude='./.github' --exclude='./.git' -C "$variant" -cf - . | tar -C "$package" -xf -
-            cp "$BENCHMARK_PATH/MeshSimplificationPerformance.cs" "$BENCHMARK_PATH/Meshia.Performance.Tests.asmdef" "$project/Assets/MeshPerformance/"
+            cp "$BENCHMARK_PATH/MeshSimplificationPerformance.cs" "$BENCHMARK_PATH/Meshia.MeshSimplification.Performance.Tests.asmdef" "$project/Assets/MeshPerformance/"
             cp "$BENCHMARK_PATH/Akane.fbx" "$BENCHMARK_PATH/Akane.fbx.meta" "$project/Assets/MeshPerformance/"
             printf 'm_EditorVersion: %s\n' "$UNITY_VERSION" > "$project/ProjectSettings/ProjectVersion.txt"
             cat > "$project/Packages/manifest.json" <<'JSON'
@@ -109,7 +109,7 @@ jobs:
           projectPath: unity-baseline
           testMode: editmode
           artifactsPath: artifacts-baseline
-          customParameters: -assemblyNames Meshia.Performance.Tests --burst-force-sync-compilation
+          customParameters: -assemblyNames Meshia.MeshSimplification.Performance.Tests --burst-force-sync-compilation
 
       - name: Measure candidate
         uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
@@ -127,7 +127,7 @@ jobs:
           projectPath: unity-candidate
           testMode: editmode
           artifactsPath: artifacts-candidate
-          customParameters: -assemblyNames Meshia.Performance.Tests --burst-force-sync-compilation
+          customParameters: -assemblyNames Meshia.MeshSimplification.Performance.Tests --burst-force-sync-compilation
 
       - name: Set up .NET for report generation
         uses: actions/setup-dotnet@v6.1.0
