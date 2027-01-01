@@ -4,7 +4,7 @@ The **Mesh simplification performance** workflow measures the public synchronous
 
 The workflow runs a separate comparison for each editor in the repository Actions variable `UNITY_SUPPORTED_VERSIONS` (a JSON array of exact Unity versions), plus `2022.3.22f1`, the editor version used by the VRChat SDK. Each comparison uses the same editor for both revisions and uploads an artifact named for that editor.
 
-On eligible same-repository PRs, the workflow compares the PR base SHA and the tested merge commit. Once the workflow is on the default branch, it can also be run manually against a baseline ref (default `develop`); the selected workflow ref supplies the candidate. Use only trusted refs for manual runs. Unity credentials are not available to fork PRs, so those runs are skipped rather than using a privileged event to run their code.
+On eligible same-repository PRs, the workflow compares the PR base SHA and the tested merge commit. You can also run the workflow manually against a baseline ref (default `main`); the selected workflow ref supplies the candidate. Use only trusted refs for manual runs. Unity credentials are not available to fork PRs, so those runs are skipped rather than using a privileged event to run their code.
 
 The job summary shows each median and the change in elapsed time; the artifact retains raw samples and Unity test output. The workflow does not impose a slowdown threshold. Use repeated baseline-versus-itself runs to estimate noise before drawing conclusions from small differences. Matching triangle counts are not a guarantee of matching mesh quality. Rendering quality is not measured. The avatar case measures simplification only, not the complete avatar processing pipeline.
 

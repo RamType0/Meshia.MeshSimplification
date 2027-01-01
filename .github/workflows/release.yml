@@ -1,7 +1,12 @@
 name: Build Release
 
-on: 
+on:
   workflow_dispatch:
+    inputs:
+      tested_commit:
+        description: Full SHA of the CI-verified commit at the selected ref
+        required: true
+        type: string
 
 jobs:
   # Build and release the Package
@@ -12,6 +17,15 @@ jobs:
     env:
       packagePath: .
     steps:
+      - name: Verify release commit
+        env:
+          TESTED_COMMIT: ${{ inputs.tested_commit }}
+        run: |
+          if [[ "$TESTED_COMMIT" != "$GITHUB_SHA" ]]; then
+            echo "::error::The selected ref does not point to the tested commit."
+            exit 1
+          fi
+
       # Checkout Local Repository
       - name: Checkout
         uses: actions/checkout@v4
@@ -64,6 +78,7 @@ jobs:
         uses: rickstaa/action-create-tag@v1.7.2
         with:
           tag: "${{ env.version }}"
+          commit_sha: ${{ github.sha }}
       
       # Publish the Release to GitHub
       - name: Make Release
