@@ -91,7 +91,9 @@ jobs:
          submodules: recursive
          
      - name: Setup vrc-get
-       uses: anatawa12/sh-actions/setup-vrc-get@master
+       uses: anatawa12/sh-actions/setup-vrc-get@f9c21adb765795da862091abe434e960ab624483
+       with:
+         version: v1.9.3
        
      - name: Add Ram.Type-0 VPM repo
        run: vrc-get repo add https://ramtype0.github.io/VpmRepository/index.json
@@ -115,23 +117,6 @@ jobs:
      - name: Resolve VPM packages
        run: vrc-get resolve
        
-     - name: Create LFS file list
-       working-directory: ${{ env.PACKAGE_PATH }}
-       run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
-
-     - name: Restore LFS cache
-       uses: actions/cache@v3
-       with:
-         path: ${{ env.PACKAGE_PATH }}/.git/lfs
-         key: ${{ runner.os }}-lfs-${{ hashFiles('./.lfs-assets-id') }}
-
-     - name: Git LFS Pull
-       working-directory: ${{ env.PACKAGE_PATH }}
-       run: |
-         git lfs pull
-         git add .
-         git reset --hard
-
      - name: Cache Unity Library
        uses: actions/cache@v4
        with:
@@ -149,7 +134,7 @@ jobs:
          git init --initial-branch=ci-generated-project
          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --allow-empty -m "Initialize generated Unity test project"
 
-     - uses: game-ci/unity-test-runner@v4
+     - uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
        id: tests
        env:
          # latest-release lookup reads the environment, not the reporting input.
@@ -159,6 +144,7 @@ jobs:
          UNITY_LICENSE: ${{ matrix.unityVersion != '6000.0.51f1' && secrets.UNITY_LICENSE || '' }}
        with:
          unityVersion: ${{ matrix.unityVersion }}
+         cliVersion: v0.1.86
          testMode: ${{ matrix.testMode }}
          artifactsPath: ${{ matrix.testMode }}-artifacts
          githubToken: ${{ github.token }}
