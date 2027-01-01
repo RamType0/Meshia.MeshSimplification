@@ -7,7 +7,7 @@ on:
        description: Verify the latest Unity Hub releases with GameCI images and report suggested pins
        type: boolean
        default: false
- # GitHub starts scheduled runs on main; weekly tests use develop.
+ # Scheduled runs test the triggering commit on the default branch (main).
  schedule:
    - cron: '23 3 * * 1'
  push:
@@ -24,7 +24,6 @@ on:
 
 env:
  PROJECT_PATH: .
- WEEKLY_BASE_BRANCH: develop
  PACKAGE_PATH: ./Packages/${{ github.event.repository.name }}
 
 jobs:
@@ -40,7 +39,6 @@ jobs:
    steps:
      - uses: actions/checkout@v7.0.1
        with:
-         ref: ${{ github.event_name == 'schedule' && env.WEEKLY_BASE_BRANCH || '' }}
          persist-credentials: false
      - uses: actions/setup-dotnet@v6.1.0
        with:
