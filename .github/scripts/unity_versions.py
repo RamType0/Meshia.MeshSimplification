@@ -63,9 +63,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--latest", action="store_true")
     args = parser.parse_args()
-    pinned = json.loads(Path(".github/unity-versions.json").read_text(encoding="utf-8"))
-    if not pinned or len({version_key(version)[:2] for version in pinned}) != len(pinned):
+    configured = os.environ.get("UNITY_SUPPORTED_LTS_VERSIONS")
+    source = "repository variable" if configured else "checked-in defaults"
+    pinned = json.loads(configured or Path(".github/unity-versions.json").read_text(encoding="utf-8"))
+    if not isinstance(pinned, list) or not pinned or not all(isinstance(version, str) for version in pinned):
+        raise ValueError("UNITY_SUPPORTED_LTS_VERSIONS must be a nonempty JSON array of version strings")
+    if len({version_key(version)[:2] for version in pinned}) != len(pinned):
         raise ValueError("Pin exactly one version per Unity series")
+    print(f"Unity pin source: {source}")
     selected = select_latest(pinned) if args.latest else pinned
     print(f"Pinned: {', '.join(pinned)}; selected: {', '.join(selected)}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:

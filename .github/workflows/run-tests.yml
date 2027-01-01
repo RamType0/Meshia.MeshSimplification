@@ -4,10 +4,10 @@ on:
  workflow_dispatch:
    inputs:
      latest-patches:
-       description: Verify the latest GameCI patches without opening an update PR
+       description: Verify the latest GameCI patches and report suggested pins
        type: boolean
        default: false
- # GitHub starts scheduled runs on main; weekly tests and update PRs target develop.
+ # GitHub starts scheduled runs on main; weekly tests use develop.
  schedule:
    - cron: '23 3 * * 1'
  push:
@@ -45,6 +45,7 @@ jobs:
      - name: Resolve exact Unity versions
        id: resolve
        env:
+         UNITY_SUPPORTED_LTS_VERSIONS: ${{ vars.UNITY_SUPPORTED_LTS_VERSIONS }}
          LATEST_PATCHES: ${{ github.event_name == 'schedule' || inputs.latest-patches }}
        run: |
          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -186,50 +187,32 @@ jobs:
          name: Coverage results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
          path: ${{ env.PROJECT_PATH }}/${{ steps.tests.outputs.coveragePath }}
 
- promote-unity-versions:
+ unity-ci-result:
+   name: Unity CI Result
    needs: [resolve-unity-versions, test]
-   if: github.event_name == 'schedule' && !github.event.repository.fork && needs.resolve-unity-versions.outputs.changed == 'true'
+   if: ${{ always() && (github.event_name != 'schedule' || !github.event.repository.fork) }}
    runs-on: ubuntu-latest
-   # Repository Actions policy must allow the token to create pull requests.
-   permissions:
-     contents: write
-     pull-requests: write
-   concurrency:
-     group: weekly-unity-version-update
+   permissions: {}
    steps:
-     - uses: actions/checkout@v7.0.1
-       with:
-         ref: ${{ needs.resolve-unity-versions.outputs.commit }}
-     - name: Open an update PR for the tested versions
+     - name: Require all Unity configurations to pass
        env:
-         GH_TOKEN: ${{ github.token }}
-         BASE_BRANCH: ${{ env.WEEKLY_BASE_BRANCH }}
+         RESOLVE_RESULT: ${{ needs.resolve-unity-versions.result }}
+         TEST_RESULT: ${{ needs.test.result }}
+       run: |
+         if [[ "$RESOLVE_RESULT" != success || "$TEST_RESULT" != success ]]; then
+           echo "Unity version resolution: $RESOLVE_RESULT; Unity tests: $TEST_RESULT"
+           exit 1
+         fi
+     - name: Report verified Unity pins
+       env:
          TESTED_COMMIT: ${{ needs.resolve-unity-versions.outputs.commit }}
          TESTED_VERSIONS: ${{ needs.resolve-unity-versions.outputs.versions }}
+         CHANGED: ${{ needs.resolve-unity-versions.outputs.changed }}
        run: |
-         set -euo pipefail
-         base="$(git ls-remote --exit-code origin "refs/heads/$BASE_BRANCH" | cut -f1)"
-         if [[ "$base" != "$TESTED_COMMIT" ]]; then
-           echo 'The target branch advanced during testing; skipping promotion.'
-           exit 0
-         fi
-         branch="ci/weekly-unity-${TESTED_COMMIT:0:12}-$(printf %s "$TESTED_VERSIONS" | sha256sum | cut -c1-12)"
-         existing_pr="$(gh pr list --state open --base "$BASE_BRANCH" --head "$branch" --json number --jq '.[].number')"
-         if [[ -n "$existing_pr" ]]; then
-           echo 'An update PR already exists for this tested revision.'
-           exit 0
-         fi
-         python3 -c 'import json, os; print(json.dumps(json.loads(os.environ["TESTED_VERSIONS"]), indent=2))' > .github/unity-versions.json
-         git diff --exit-code -- .github/unity-versions.json && exit 0
-         git switch -c "$branch"
-         git add .github/unity-versions.json
-         git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update tested Unity patches'
-         remote_branch="$(git ls-remote origin "refs/heads/$branch")"
-         if [[ -n "$remote_branch" ]]; then
-           git fetch origin "refs/heads/$branch"
-           git diff --exit-code HEAD FETCH_HEAD
-         else
-           git push origin "HEAD:refs/heads/$branch"
-         fi
-         gh pr create --base "$BASE_BRANCH" --head "$branch" --title 'Update tested Unity patches' \
-           --body "All Unity test configurations passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. This updates only the pinned Unity patches; VRChat EditMode is unchanged."
+         {
+           printf '### Verified Unity versions\n\nCommit: `%s`\n\n' "$TESTED_COMMIT"
+           printf '```json\n%s\n```\n\n' "$TESTED_VERSIONS"
+           if [[ "$CHANGED" == true ]]; then
+             echo 'To adopt these patches, set the repository Actions variable `UNITY_SUPPORTED_LTS_VERSIONS` to the JSON above.'
+           fi
+         } >> "$GITHUB_STEP_SUMMARY"
