@@ -2,7 +2,7 @@
 
 The **Mesh simplification performance** workflow measures the public synchronous `MeshSimplifier.Simplify` API for the two grid cases and `MeshSimplifier.SimplifyBatch` for all 16 meshes in Akane's PC FBX, without combining meshes. It runs the same harness in two separate Unity projects on one runner, baseline first, then candidate. The two grids differ by the presence of a UV chart seam. All cases use the same explicit settings and a 25% triangle target per mesh. Model import, mesh selection, source construction, and destination clearing are untimed. Five warmups with synchronous Burst compilation precede 15 timed samples.
 
-The workflow runs a separate comparison for each editor in the repository Actions variable `UNITY_SUPPORTED_LTS_VERSIONS` (a JSON array of exact Unity versions), plus `2022.3.22f1`, the editor version used by the VRChat SDK. Each comparison uses the same editor for both revisions and uploads an artifact named for that editor.
+The workflow runs a separate comparison for each editor in the repository Actions variable `UNITY_SUPPORTED_VERSIONS` (a JSON array of exact Unity versions), plus `2022.3.22f1`, the editor version used by the VRChat SDK. Each comparison uses the same editor for both revisions and uploads an artifact named for that editor.
 
 On eligible same-repository PRs, the workflow compares the PR base SHA and the tested merge commit. Once the workflow is on the default branch, it can also be run manually against a baseline ref (default `develop`); the selected workflow ref supplies the candidate. Use only trusted refs for manual runs. Unity credentials are not available to fork PRs, so those runs are skipped rather than using a privileged event to run their code.
 

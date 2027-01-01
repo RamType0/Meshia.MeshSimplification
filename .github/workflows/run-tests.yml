@@ -2,6 +2,14 @@ name: Run Tests
 
 on:
  workflow_dispatch:
+   inputs:
+     latest-patches:
+       description: Verify the latest Unity Hub releases with GameCI images and report suggested pins
+       type: boolean
+       default: false
+ # GitHub starts scheduled runs on main; weekly tests use develop.
+ schedule:
+   - cron: '23 3 * * 1'
  push:
    branches: [main]
    paths-ignore:
@@ -16,13 +24,42 @@ on:
 
 env:
  PROJECT_PATH: .
+ WEEKLY_BASE_BRANCH: develop
  PACKAGE_PATH: ./Packages/${{ github.event.repository.name }}
- UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
- UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
- UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
- 
+
 jobs:
+ resolve-unity-versions:
+   if: github.event_name != 'schedule' || !github.event.repository.fork
+   runs-on: ubuntu-latest
+   permissions:
+     contents: read
+   outputs:
+     commit: ${{ steps.resolve.outputs.commit }}
+     versions: ${{ steps.resolve.outputs.versions }}
+     changed: ${{ steps.resolve.outputs.changed }}
+   steps:
+     - uses: actions/checkout@v7.0.1
+       with:
+         ref: ${{ github.event_name == 'schedule' && env.WEEKLY_BASE_BRANCH || '' }}
+         persist-credentials: false
+     - uses: actions/setup-dotnet@v6.1.0
+       with:
+         dotnet-version: 10.0.x
+     - name: Resolve exact Unity versions
+       id: resolve
+       env:
+         UNITY_SUPPORTED_VERSIONS: ${{ vars.UNITY_SUPPORTED_VERSIONS }}
+         LATEST_PATCHES: ${{ github.event_name == 'schedule' || inputs.latest-patches }}
+       run: |
+         echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+         if [[ "$LATEST_PATCHES" == true ]]; then
+           dotnet run --file .github/scripts/ResolveUnityVersions.cs -- --latest
+         else
+           dotnet run --file .github/scripts/ResolveUnityVersions.cs
+         fi
+
  test:
+   needs: resolve-unity-versions
    name: Test in ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
    permissions:
      contents: read
@@ -31,10 +68,7 @@ jobs:
    strategy:
      fail-fast: false
      matrix:
-       # Supported Unity LTS releases and the newest stable release (currently also LTS).
-       unityVersion:
-         - 6000.3.31f1
-         - 6000.7.1f1
+       unityVersion: ${{ fromJSON(needs.resolve-unity-versions.outputs.versions) }}
        testMode:
          - playmode
          - standalone
@@ -76,6 +110,7 @@ jobs:
      - name: Checkout repository
        uses: actions/checkout@v7.0.1
        with:
+         ref: ${{ github.event_name == 'schedule' && needs.resolve-unity-versions.outputs.commit || '' }}
          path: ${{ env.PACKAGE_PATH }}
          submodules: recursive
          
@@ -126,13 +161,16 @@ jobs:
      - uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
        id: tests
        env:
+         UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+         UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+         UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
          # latest-release lookup reads the environment, not the reporting input.
          GITHUB_TOKEN: ${{ github.token }}
        with:
          unityVersion: ${{ matrix.unityVersion }}
          cliVersion: v0.1.86
-         # The new Unity 6 patches are published in image generation 4.
-         containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
+         # Weekly discovery checks generation 4; the fixed VRChat jobs use generation 3.
+         containerRegistryImageVersion: ${{ matrix.testMode == 'editmode' && '3' || '4' }}
          testMode: ${{ matrix.testMode }}
          artifactsPath: ${{ matrix.testMode }}-artifacts
          githubToken: ${{ github.token }}
@@ -151,3 +189,33 @@ jobs:
        with:
          name: Coverage results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
          path: ${{ env.PROJECT_PATH }}/${{ steps.tests.outputs.coveragePath }}
+
+ unity-ci-result:
+   name: Unity CI Result
+   needs: [resolve-unity-versions, test]
+   if: ${{ always() && (github.event_name != 'schedule' || !github.event.repository.fork) }}
+   runs-on: ubuntu-latest
+   permissions: {}
+   steps:
+     - name: Require all Unity configurations to pass
+       env:
+         RESOLVE_RESULT: ${{ needs.resolve-unity-versions.result }}
+         TEST_RESULT: ${{ needs.test.result }}
+       run: |
+         if [[ "$RESOLVE_RESULT" != success || "$TEST_RESULT" != success ]]; then
+           echo "Unity version resolution: $RESOLVE_RESULT; Unity tests: $TEST_RESULT"
+           exit 1
+         fi
+     - name: Report verified Unity pins
+       env:
+         TESTED_COMMIT: ${{ needs.resolve-unity-versions.outputs.commit }}
+         TESTED_VERSIONS: ${{ needs.resolve-unity-versions.outputs.versions }}
+         CHANGED: ${{ needs.resolve-unity-versions.outputs.changed }}
+       run: |
+         {
+           printf '### Verified Unity versions\n\nCommit: `%s`\n\n' "$TESTED_COMMIT"
+           printf '```json\n%s\n```\n\n' "$TESTED_VERSIONS"
+           if [[ "$CHANGED" == true ]]; then
+             echo 'To adopt these versions, set the repository Actions variable `UNITY_SUPPORTED_VERSIONS` to the JSON above.'
+           fi
+         } >> "$GITHUB_STEP_SUMMARY"
