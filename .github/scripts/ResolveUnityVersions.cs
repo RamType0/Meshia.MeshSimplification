@@ -1,14 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using UnityVersion = (System.Version Number, int Channel, int Revision);
 
-const string VariableName = "UNITY_SUPPORTED_LTS_VERSIONS";
-const string UnityReleasesUrl = "https://services.api.unity.com/unity/editor/release/v1/releases";
+const string VariableName = "UNITY_SUPPORTED_VERSIONS";
+const string UnityReleasesUrl = "https://live-platform-api.prd.ld.unity3d.com/graphql";
 const string GameCiRegistry = "https://registry-1.docker.io/v2/unityci/editor";
 const string GameCiTokenUrl = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:unityci/editor:pull";
-var versionPattern = new Regex(@"\A([0-9]+)\.([0-9]+)\.([0-9]+)f([0-9]+)\z");
+var versionPattern = new Regex(@"\A([0-9]+)\.([0-9]+)\.([0-9]+)([bf])([0-9]+)\z");
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
 try
@@ -24,8 +26,8 @@ try
     var selected = pinned;
     if (latest)
     {
-        var officialReleases = await GetOfficialLtsReleasesAsync();
-        selected = await ResolveGameCiVersionsAsync(officialReleases, supportedSeries);
+        var hubReleases = await GetHubReleasesAsync();
+        selected = await ResolveGameCiVersionsAsync(hubReleases, supportedSeries);
     }
 
     Console.WriteLine($"Pinned: {string.Join(", ", pinned)}; selected: {string.Join(", ", selected)}");
@@ -43,7 +45,7 @@ catch (JsonException exception)
     Console.Error.WriteLine($"Could not read Unity version JSON: {exception.Message}");
     return 1;
 }
-catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or HttpRequestException or IOException or TaskCanceledException or FormatException or OverflowException)
+catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or HttpRequestException or IOException or TaskCanceledException or FormatException or OverflowException or KeyNotFoundException)
 {
     Console.Error.WriteLine(exception.Message);
     return 1;
@@ -72,96 +74,96 @@ SupportedUnitySeries[] ReadSupportedSeries()
     return series;
 }
 
-async Task<ILookup<UnitySeries, string>> GetOfficialLtsReleasesAsync()
+async Task<ILookup<UnitySeries, string>> GetHubReleasesAsync()
 {
-    const int PageSize = 25;
-    var releases = new HashSet<string>(StringComparer.Ordinal);
-    var offset = 0;
-    while (true)
+    const string Query = """
+        {"query":"{ getUnityReleaseMajorVersions(platform: LINUX, architecture: X86_64) { latestUnityRelease { version stream } } }"}
+        """;
+    using var content = new StringContent(Query, Encoding.UTF8, "application/json");
+    using var response = await http.PostAsync(UnityReleasesUrl, content);
+    response.EnsureSuccessStatusCode();
+    await using var stream = await response.Content.ReadAsStreamAsync();
+    using var document = await JsonDocument.ParseAsync(stream);
+    var root = document.RootElement;
+    if (root.TryGetProperty("errors", out var errors))
     {
-        var url = $"{UnityReleasesUrl}?stream=LTS&limit={PageSize}&offset={offset}";
-        await using var stream = await http.GetStreamAsync(url);
-        using var document = await JsonDocument.ParseAsync(stream);
-        var response = document.RootElement;
-        var results = response.GetProperty("results");
-        foreach (var release in results.EnumerateArray())
+        throw new InvalidOperationException($"Unity Hub GraphQL errors: {errors}");
+    }
+
+    var releases = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var entry in root.GetProperty("data").GetProperty("getUnityReleaseMajorVersions").EnumerateArray())
+    {
+        var release = entry.GetProperty("latestUnityRelease");
+        var channel = release.GetProperty("stream").GetString();
+        if (channel is "LTS" or "SUPPORTED" or "BETA")
         {
-            var version = release.GetProperty("version").GetString()!;
-            if (release.GetProperty("stream").GetString() == "LTS" && versionPattern.IsMatch(version))
+            var version = release.GetProperty("version").GetString() ?? "";
+            var parsed = ParseVersion(version);
+            if ((channel == "BETA") != (parsed.Channel == 0) || !releases.Add(version))
             {
-                releases.Add(version);
+                throw new InvalidOperationException($"Unexpected Unity Hub release: {version} ({channel}).");
             }
-        }
-
-        offset += results.GetArrayLength();
-        if (offset >= response.GetProperty("total").GetInt32())
-        {
-            break;
-        }
-
-        if (results.GetArrayLength() == 0)
-        {
-            throw new InvalidOperationException("Unity's LTS release list ended before its reported total.");
+            Console.WriteLine($"Unity Hub: {version} ({channel}).");
         }
     }
 
     if (releases.Count == 0)
     {
-        throw new InvalidOperationException("Unity's release API returned no stable LTS releases.");
+        throw new InvalidOperationException("Unity Hub returned no LTS, supported, or beta releases.");
     }
 
     var series = releases.ToLookup(release => UnitySeries.FromVersion(ParseVersion(release)));
-    Console.WriteLine($"Unity official API: {releases.Count} stable LTS releases in {series.Count} series.");
     return series;
 }
 
 async Task<string[]> ResolveGameCiVersionsAsync(
-    ILookup<UnitySeries, string> officialReleases, SupportedUnitySeries[] supportedSeries)
+    ILookup<UnitySeries, string> hubReleases, SupportedUnitySeries[] supportedSeries)
 {
     var selected = new List<GameCiImage>();
     var pinnedBySeries = supportedSeries.ToDictionary(target => target.Series);
     foreach (var series in pinnedBySeries.Keys)
     {
-        if (!officialReleases.Contains(series))
+        if (!hubReleases.Contains(series))
         {
-            throw new InvalidOperationException($"Pinned Unity series {series.Major}.{series.Minor} is not in the official LTS list.");
+            throw new InvalidOperationException($"Pinned Unity series {series.Major}.{series.Minor} is not listed by Unity Hub.");
         }
     }
 
     using var tokenDocument = await GetJsonAsync(GameCiTokenUrl);
     var token = tokenDocument.RootElement.GetProperty("token").GetString()!;
-    foreach (var releases in officialReleases)
+    foreach (var releases in hubReleases)
     {
         var series = releases.Key;
         var newest = await FindLatestGameCiImageAsync(series, releases, token);
         if (pinnedBySeries.TryGetValue(series, out var target) &&
-            (newest is null || newest.Version < target.MinimumVersion))
+            (newest is null || newest.Version.CompareTo(target.MinimumVersion) < 0))
         {
-            throw new InvalidOperationException($"No official LTS release with a GameCI image at or above pinned version {target.PinnedVersion}.");
+            throw new InvalidOperationException($"No Unity Hub release with a GameCI image at or above pinned version {target.PinnedVersion}.");
         }
 
         if (newest is null)
         {
-            Console.WriteLine($"Skipping LTS series {series.Major}.{series.Minor}: no matching GameCI image.");
+            Console.WriteLine($"Skipping Unity series {series.Major}.{series.Minor}: no matching GameCI image.");
             continue;
         }
 
         selected.Add(newest);
-        Console.WriteLine($"LTS series {series.Major}.{series.Minor}: {newest.EditorVersion} has a matching GameCI image.");
+        Console.WriteLine($"Unity series {series.Major}.{series.Minor}: {newest.EditorVersion} has a matching GameCI image.");
     }
 
     return selected.OrderBy(image => image.Version).Select(image => image.EditorVersion).ToArray();
 }
 
-Version ParseVersion(string value)
+UnityVersion ParseVersion(string value)
 {
     var match = versionPattern.Match(value);
     if (!match.Success)
     {
-        throw new ArgumentException($"Not a stable Unity version: {value}");
+        throw new ArgumentException($"Not a stable or beta Unity version: {value}");
     }
 
-    return Version.Parse($"{match.Groups[1]}.{match.Groups[2]}.{match.Groups[3]}.{match.Groups[4]}");
+    return (Version.Parse($"{match.Groups[1]}.{match.Groups[2]}.{match.Groups[3]}"),
+        match.Groups[4].Value == "f" ? 1 : 0, int.Parse(match.Groups[5].Value));
 }
 
 async Task<GameCiImage?> FindLatestGameCiImageAsync(UnitySeries series, IEnumerable<string> releases, string token)
@@ -261,15 +263,15 @@ async Task<JsonDocument> GetJsonAsync(string url, string? token = null, string? 
 
 internal readonly record struct UnitySeries(int Major, int Minor)
 {
-    public static UnitySeries FromVersion(Version version) => new(version.Major, version.Minor);
+    public static UnitySeries FromVersion(UnityVersion version) => new(version.Number.Major, version.Number.Minor);
 }
 
-internal readonly record struct SupportedUnitySeries(string PinnedVersion, Version MinimumVersion)
+internal readonly record struct SupportedUnitySeries(string PinnedVersion, UnityVersion MinimumVersion)
 {
     public UnitySeries Series => UnitySeries.FromVersion(MinimumVersion);
 }
 
-internal sealed record GameCiImage(string EditorVersion, Version Version);
+internal sealed record GameCiImage(string EditorVersion, UnityVersion Version);
 
 [JsonSerializable(typeof(string[]))]
 internal partial class UnityVersionJsonContext : JsonSerializerContext;

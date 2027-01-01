@@ -4,7 +4,7 @@ on:
  workflow_dispatch:
    inputs:
      latest-patches:
-       description: Verify the latest GameCI patches and report suggested pins
+       description: Verify the latest Unity Hub releases with GameCI images and report suggested pins
        type: boolean
        default: false
  # GitHub starts scheduled runs on main; weekly tests use develop.
@@ -48,7 +48,7 @@ jobs:
      - name: Resolve exact Unity versions
        id: resolve
        env:
-         UNITY_SUPPORTED_LTS_VERSIONS: ${{ vars.UNITY_SUPPORTED_LTS_VERSIONS }}
+         UNITY_SUPPORTED_VERSIONS: ${{ vars.UNITY_SUPPORTED_VERSIONS }}
          LATEST_PATCHES: ${{ github.event_name == 'schedule' || inputs.latest-patches }}
        run: |
          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -216,6 +216,6 @@ jobs:
            printf '### Verified Unity versions\n\nCommit: `%s`\n\n' "$TESTED_COMMIT"
            printf '```json\n%s\n```\n\n' "$TESTED_VERSIONS"
            if [[ "$CHANGED" == true ]]; then
-             echo 'To adopt these patches, set the repository Actions variable `UNITY_SUPPORTED_LTS_VERSIONS` to the JSON above.'
+             echo 'To adopt these versions, set the repository Actions variable `UNITY_SUPPORTED_VERSIONS` to the JSON above.'
            fi
          } >> "$GITHUB_STEP_SUMMARY"
