@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import re
-from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -64,13 +63,16 @@ def main():
     parser.add_argument("--latest", action="store_true")
     args = parser.parse_args()
     configured = os.environ.get("UNITY_SUPPORTED_LTS_VERSIONS")
-    source = "repository variable" if configured else "checked-in defaults"
-    pinned = json.loads(configured or Path(".github/unity-versions.json").read_text(encoding="utf-8"))
+    if not configured or not configured.strip():
+        parser.error("Set the repository Actions variable UNITY_SUPPORTED_LTS_VERSIONS to a JSON array of Unity versions.")
+    try:
+        pinned = json.loads(configured)
+    except json.JSONDecodeError as error:
+        parser.error(f"UNITY_SUPPORTED_LTS_VERSIONS is not valid JSON: {error.msg}")
     if not isinstance(pinned, list) or not pinned or not all(isinstance(version, str) for version in pinned):
         raise ValueError("UNITY_SUPPORTED_LTS_VERSIONS must be a nonempty JSON array of version strings")
     if len({version_key(version)[:2] for version in pinned}) != len(pinned):
         raise ValueError("Pin exactly one version per Unity series")
-    print(f"Unity pin source: {source}")
     selected = select_latest(pinned) if args.latest else pinned
     print(f"Pinned: {', '.join(pinned)}; selected: {', '.join(selected)}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
