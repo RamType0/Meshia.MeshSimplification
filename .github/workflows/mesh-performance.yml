@@ -20,13 +20,21 @@ permissions:
 
 jobs:
   compare:
+    name: Compare mesh performance on Unity ${{ matrix.unityVersion }}
     # The Unity license is unavailable to fork PRs. Do not use pull_request_target
     # to run candidate code with credentials from the base repository.
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        unityVersion: ${{ fromJSON(vars.UNITY_SUPPORTED_LTS_VERSIONS) }}
+        include:
+          # VRChat SDK editor version.
+          - unityVersion: 2022.3.22f1
     env:
-      UNITY_VERSION: 6000.3.31f1
+      UNITY_VERSION: ${{ matrix.unityVersion }}
       BENCHMARK_PATH: candidate/.github/benchmarks/mesh-simplification
     steps:
       - name: Checkout candidate
@@ -95,7 +103,7 @@ jobs:
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
           cliVersion: v0.1.86
-          containerRegistryImageVersion: 4
+          containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
           # Use the CLI exit code; this workflow does not create check runs.
           githubToken: ''
           projectPath: unity-baseline
@@ -113,7 +121,7 @@ jobs:
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
           cliVersion: v0.1.86
-          containerRegistryImageVersion: 4
+          containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
           # Use the CLI exit code; this workflow does not create check runs.
           githubToken: ''
           projectPath: unity-candidate
@@ -137,7 +145,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: mesh-performance-results
+          name: mesh-performance-results-${{ matrix.unityVersion }}
           path: |
             unity-baseline/mesh-performance.json
             unity-candidate/mesh-performance.json
