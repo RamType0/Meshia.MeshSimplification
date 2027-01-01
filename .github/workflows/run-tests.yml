@@ -32,7 +32,6 @@ jobs:
      github.event.workflow_run.event == 'pull_request_review' &&
      github.event.workflow_run.conclusion == 'success' &&
      github.event.workflow_run.path == '.github/workflows/fork-review.yml' &&
-     github.event.workflow_run.actor.id == github.event.repository.owner.id &&
      github.event.workflow_run.head_repository.id != github.event.repository.id
    runs-on: ubuntu-latest
    permissions:
@@ -47,17 +46,20 @@ jobs:
        with:
          ref: ${{ github.sha }}
          persist-credentials: false
-     - name: Verify owner approval for current fork head
+     - uses: actions/setup-dotnet@v6.1.0
+       with:
+         dotnet-version: 10.0.x
+     - name: Verify maintainer approval for current fork head
        id: verify
        env:
          GH_TOKEN: ${{ github.token }}
          SIGNAL_RUN: ${{ github.event.workflow_run.id }}
          SIGNAL_CREATED_AT: ${{ github.event.workflow_run.created_at }}
-         OWNER_ID: ${{ github.event.repository.owner.id }}
+         REVIEWER_ID: ${{ github.event.workflow_run.actor.id }}
          BASE_REPO_ID: ${{ github.event.repository.id }}
          HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-       run: python3 .github/scripts/VerifyForkReview.py
+       run: dotnet run --file .github/scripts/VerifyForkReview.cs
 
  resolve-unity-versions:
    needs: verify-fork-review
@@ -183,4 +185,4 @@ jobs:
    steps:
      - name: Report that Unity tests did not run
        run: |
-         echo 'Unity tests were not run: the repository owner must approve the current commit in a PR review to trigger licensed Unity tests.' >> "$GITHUB_STEP_SUMMARY"
+         echo 'Unity tests were not run: a maintainer with Write access or higher must approve the current commit in a PR review to trigger licensed Unity tests.' >> "$GITHUB_STEP_SUMMARY"
