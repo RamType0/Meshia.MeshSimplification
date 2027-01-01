@@ -5,7 +5,7 @@ on:
     inputs:
       baseline_ref:
         description: Baseline branch, tag, or commit in this repository
-        default: develop
+        default: main
         required: true
         type: string
   pull_request:
