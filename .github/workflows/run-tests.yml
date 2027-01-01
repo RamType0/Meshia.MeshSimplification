@@ -132,12 +132,12 @@ jobs:
          git add .
          git reset --hard
 
-     - uses: actions/cache@v3
+     - name: Cache Unity Library
+       uses: actions/cache@v4
        with:
          path: ${{ env.PROJECT_PATH }}/Library
-         key: Library-${{ hashFiles('${{ env.PROJECT_PATH }}/Assets/**', '${{ env.PROJECT_PATH }}/Packages/**', '${{ env.PROJECT_PATH }}/ProjectSettings/**') }}
-         restore-keys: |
-           Library-
+         # Never restore a Library from another editor, test mode, VPM configuration, or project revision.
+         key: unity-library-${{ runner.os }}-${{ runner.arch }}-${{ matrix.unityVersion }}-${{ matrix.testMode }}-vpm${{ join(matrix.vpmPackages, '-') }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
 
      - name: Initialize generated project Git metadata
        working-directory: ${{ env.PROJECT_PATH }}
