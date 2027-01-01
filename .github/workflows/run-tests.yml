@@ -124,9 +124,7 @@ jobs:
      ref: ${{ needs.verify-fork-review.outputs.commit }}
      report-checks: false
    secrets:
-     UNITY_LICENSE: ${{ secrets.FORK_UNITY_LICENSE }}
-     UNITY_EMAIL: ${{ secrets.FORK_UNITY_EMAIL }}
-     UNITY_PASSWORD: ${{ secrets.FORK_UNITY_PASSWORD }}
+     UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
 
  report-approved-fork:
    name: Report approved fork Unity result

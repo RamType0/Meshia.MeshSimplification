@@ -53,13 +53,13 @@ jobs:
             - com.vrchat.base
 
    steps:
-     - name: Require dedicated fork CI license
+     - name: Require Unity license for approved fork tests
        if: ${{ !inputs.report-checks }}
        env:
          HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' }}
        run: |
          if [[ "$HAS_LICENSE" != true ]]; then
-           echo "::error::Configure FORK_UNITY_LICENSE before running approved fork tests."
+           echo "::error::Configure UNITY_LICENSE before running approved fork tests."
            exit 1
          fi
 
