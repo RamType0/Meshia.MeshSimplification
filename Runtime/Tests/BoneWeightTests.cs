@@ -4,10 +4,10 @@ using Unity.Mathematics;
 
 namespace Meshia.MeshSimplification.Tests
 {
-    public class BoneWeightCostTests
+    public class BoneWeightTests
     {
         [Test]
-        public void PreprocessingCombinesPositiveDuplicatesOnlyOnReferencedVertices()
+        public void PreprocessingCombinesDuplicatePositiveWeightsOnReferencedVertices()
         {
             using var discarded = new NativeBitArray(2, Allocator.Temp);
             discarded.Set(1, true);
@@ -39,7 +39,7 @@ namespace Meshia.MeshSimplification.Tests
         [TestCase(float.NaN, 0f, .5f, .5f, 0f)]
         [TestCase(float.NaN, .5f, .625f, .25f, .125f)]
         [TestCase(float.NaN, 1f, .75f, .25f, 0f)]
-        public void MergeMatchesOnlyPositiveInfluences(float padding, float lerp, float first, float second, float third)
+        public void MergeInterpolatesOnlyPositiveBoneWeights(float padding, float lerp, float first, float second, float third)
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);
             using var indices = new NativeArray<uint>(new uint[] { 7, 7, 8, 7, 7, 9 }, Allocator.Temp);
@@ -56,7 +56,9 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(indices[0], Is.EqualTo(7u));
             Assert.That(indices[1], Is.EqualTo(lerp < 1f ? 8u : 9u));
             if (third > 0f)
+            {
                 Assert.That(indices[2], Is.EqualTo(9u));
+            }
         }
 
         [TestCase(0f)]
@@ -78,7 +80,7 @@ namespace Meshia.MeshSimplification.Tests
         }
 
         [Test]
-        public void DifferenceUsesBoneIdsAndAddsToZeroGeometryCost()
+        public void BoneWeightDifferenceAddsCostWithoutMovingTheMergePosition()
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);
             using var borderBits = new NativeBitArray(2, Allocator.Temp);
@@ -106,7 +108,7 @@ namespace Meshia.MeshSimplification.Tests
         }
 
         [Test]
-        public void DifferenceIgnoresSlotOrderAndPadding()
+        public void BoneWeightDifferenceIgnoresSlotOrderAndPadding()
         {
             using var positions = new NativeArray<float3>(2, Allocator.Temp);
             using var indices = new NativeArray<uint>(new uint[] { 1, 0, 1, 0, 1, 0 }, Allocator.Temp);
