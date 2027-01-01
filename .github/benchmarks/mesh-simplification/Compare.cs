@@ -23,7 +23,7 @@ if (args.Length != 4)
 
 try
 {
-    Console.WriteLine(RenderComparison());
+    Console.Write(RenderComparison());
     return 0;
 }
 catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -44,11 +44,11 @@ string RenderComparison()
     var notes = new StringBuilder();
     if (baseline.Burst != candidate.Burst)
     {
-        notes.Append("\n\n- Burst versions differ; timings reflect the dependency change as well.");
+        notes.AppendLine().AppendLine("- Burst versions differ; timings reflect the dependency change as well.");
     }
 
     var markdown = new StringBuilder();
-    markdown.Append(
+    markdown.AppendLine(
         $"""
         ## Mesh simplification performance
 
@@ -76,17 +76,17 @@ string RenderComparison()
         if ((before.ActualTriangles, before.UnchangedMeshCount) != (after.ActualTriangles, after.UnchangedMeshCount))
         {
             delta = "—";
-            notes.Append($"\n\n- `{name}`: output triangle count or number of unchanged meshes differs, so no speed change is reported.");
+            notes.AppendLine().AppendLine($"- `{name}`: output triangle count or number of unchanged meshes differs, so no speed change is reported.");
         }
 
-        markdown.Append(CultureInfo.InvariantCulture,
-            $"\n| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} |");
+        markdown.AppendLine(CultureInfo.InvariantCulture,
+            $"| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} |");
     }
 
     var akane = baselineCases["akane-all-meshes"];
-    markdown.Append(CultureInfo.InvariantCulture,
-        $"\n\nAkane: {akane.MeshCount} meshes · {akane.InputBlendShapes:N0} blend shapes.");
-    markdown.Append("\n\nNegative means faster. This report does not gate merges. Small differences may be runner noise.");
+    markdown.AppendLine().AppendLine(CultureInfo.InvariantCulture,
+        $"Akane: {akane.MeshCount} meshes · {akane.InputBlendShapes:N0} blend shapes.");
+    markdown.AppendLine().AppendLine("Negative means faster. This report does not gate merges. Small differences may be runner noise.");
     markdown.Append(notes);
     return markdown.ToString();
 }
