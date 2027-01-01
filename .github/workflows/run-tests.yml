@@ -31,9 +31,10 @@ jobs:
    strategy:
      fail-fast: false
      matrix:
+       # Supported Unity LTS releases and the newest stable release (currently also LTS).
        unityVersion:
-         - 6000.0.51f1
-         - 6000.1.8f1
+         - 6000.3.31f1
+         - 6000.7.1f1
        testMode:
          - playmode
          - standalone
@@ -139,12 +140,11 @@ jobs:
        env:
          # latest-release lookup reads the environment, not the reporting input.
          GITHUB_TOKEN: ${{ github.token }}
-         # 6000.0 accepts the legacy ULF import but has no usable entitlement.
-         # Use the existing Unity account credentials directly for that editor.
-         UNITY_LICENSE: ${{ matrix.unityVersion != '6000.0.51f1' && secrets.UNITY_LICENSE || '' }}
        with:
          unityVersion: ${{ matrix.unityVersion }}
          cliVersion: v0.1.86
+         # The new Unity 6 patches are published in image generation 4.
+         containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
          testMode: ${{ matrix.testMode }}
          artifactsPath: ${{ matrix.testMode }}-artifacts
          githubToken: ${{ github.token }}
