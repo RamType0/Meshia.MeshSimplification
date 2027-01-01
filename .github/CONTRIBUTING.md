@@ -25,14 +25,6 @@ This repository is a Unity package, not a Unity project.
 
 See the [coding guidelines](coding-guidelines.md) when making code changes.
 
-## Branches and releases
-
-Open pull requests from short-lived branches into `main`. It is the integration branch for reviewed changes that pass CI, not the latest stable release. Merging does not publish a package.
-
-To publish, run **Build Release** manually. Select the ref for the candidate and enter the full SHA of the commit that passed CI as `tested_commit`. The workflow stops if the selected ref no longer points to that commit. The version in `package.json` determines the tag and whether the GitHub release is a preview (e.g. `4.0.0-pre.2`) or stable (e.g. `4.0.0`). The workflow then updates the VPM repository.
-
-Create a maintenance branch only when an older stable series needs a patch (for example, `release/3.3` from the `3.3.1` tag). Bring fixes that also apply to the next release back to `main`.
-
 ## Pull requests
 
 Keep changes small enough to review. In the PR description, explain why you are making the change, describe any findings that CI doesn't show, and note what you couldn't verify. Link any related issues.
