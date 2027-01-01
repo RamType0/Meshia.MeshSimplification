@@ -43,8 +43,8 @@ try
     var sha = pull.Head.Sha;
     if (pull.State != "open" || pull.Draft || pull.User.Id == reviewerId ||
         pull.Base.Ref != RequireEnvironment("DEFAULT_BRANCH") || pull.Base.Repo.Id != baseRepoId ||
-        pull.Head.Repo is not { } source || source.Id == baseRepoId || source.Id != RequireId("HEAD_REPO_ID") ||
-        latest.CommitId != sha || !Regex.IsMatch(sha, @"\A[0-9a-f]{40}\z"))
+        pull.Head.Repo is not { } source || source.Id == baseRepoId ||
+        sha != RequireEnvironment("SIGNAL_HEAD_SHA") || latest.CommitId != sha || !Regex.IsMatch(sha, @"\A[0-9a-f]{40}\z"))
     {
         throw new InvalidDataException("Approval does not apply to the current open fork PR head.");
     }
