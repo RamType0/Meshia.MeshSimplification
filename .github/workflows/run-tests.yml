@@ -42,6 +42,9 @@ jobs:
        with:
          ref: ${{ github.event_name == 'schedule' && env.WEEKLY_BASE_BRANCH || '' }}
          persist-credentials: false
+     - uses: actions/setup-dotnet@v6.1.0
+       with:
+         dotnet-version: 10.0.x
      - name: Resolve exact Unity versions
        id: resolve
        env:
@@ -50,9 +53,9 @@ jobs:
        run: |
          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
          if [[ "$LATEST_PATCHES" == true ]]; then
-           python3 .github/scripts/unity_versions.py --latest
+           dotnet run --file .github/scripts/ResolveUnityVersions.cs -- --latest
          else
-           python3 .github/scripts/unity_versions.py
+           dotnet run --file .github/scripts/ResolveUnityVersions.cs
          fi
 
  test:
