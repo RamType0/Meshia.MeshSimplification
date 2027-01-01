@@ -19,11 +19,9 @@ on:
      - '.docfx/**'
      - '*.md'
      - '.gitignore'
+ # A required status must be reported even for documentation-only PRs.
  pull_request:
-   paths-ignore:
-     - '.docfx/**'
-     - '*.md'
-     - '.gitignore'
+   types: [opened, synchronize, reopened, edited]
 
 jobs:
  verify-fork-review:
@@ -38,6 +36,7 @@ jobs:
      contents: read
      pull-requests: read
    outputs:
+     outcome: ${{ steps.verify.outputs.outcome }}
      commit: ${{ steps.verify.outputs.commit }}
      repository: ${{ steps.verify.outputs.repository }}
    steps:
@@ -59,15 +58,33 @@ jobs:
          SIGNAL_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
        run: dotnet run --file .github/scripts/VerifyForkReview.cs
+     - name: Validate approval verification outputs
+       env:
+         OUTCOME: ${{ steps.verify.outputs.outcome }}
+         COMMIT: ${{ steps.verify.outputs.commit }}
+         REPOSITORY: ${{ steps.verify.outputs.repository }}
+       run: |
+         case "$OUTCOME" in
+           already-merged)
+             [[ -z "$COMMIT" && -z "$REPOSITORY" ]] && exit 0
+             ;;
+           run)
+             [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && exit 0
+             ;;
+         esac
+         echo "::error::Missing or invalid approval verification outputs."
+         exit 1
 
  resolve-unity-versions:
    needs: verify-fork-review
    # Fork PRs cannot access the base repository's Unity settings and license.
    if: >-
      always() && !cancelled() &&
-     (github.event_name != 'workflow_run' || needs.verify-fork-review.result == 'success') &&
+     (github.event_name != 'workflow_run' || (needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.outcome == 'run')) &&
      (github.event_name != 'schedule' || !github.event.repository.fork) &&
-     (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+     (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.event.action != 'edited' || github.event.changes.base.ref.from != null)))
    runs-on: ubuntu-latest
    permissions:
      contents: read
@@ -128,27 +145,27 @@ jobs:
    secrets:
      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
 
+ # Keep the required status context distinct from all Actions job names.
  report-approved-fork:
-   name: Report approved fork Unity result
+   name: Publish Unity status for approved fork PR
    needs: [verify-fork-review, approved-fork-test]
-   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' }}
+   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.outcome == 'run' }}
    runs-on: ubuntu-latest
    permissions:
      statuses: write
    steps:
      - name: Report approved test result on the exact fork commit
-       if: github.event_name == 'workflow_run' && needs.verify-fork-review.result == 'success'
        env:
          GH_TOKEN: ${{ github.token }}
          COMMIT: ${{ needs.verify-fork-review.outputs.commit }}
          STATE: ${{ needs.approved-fork-test.result == 'success' && 'success' || 'failure' }}
        run: |
          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
-           -f state="$STATE" -f context="Approved Fork Unity" \
+           -f state="$STATE" -f context="Unity Tests Required" \
            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
  unity-ci-result:
-   name: Unity CI Result
+   name: Verify Unity matrix
    needs: [resolve-unity-versions, test]
    if: ${{ always() && github.event_name != 'workflow_run' && needs.resolve-unity-versions.result != 'skipped' }}
    runs-on: ubuntu-latest
@@ -177,9 +194,33 @@ jobs:
            fi
          } >> "$GITHUB_STEP_SUMMARY"
 
+ publish-internal-pr-status:
+   name: Publish Unity status for same-repository PR
+   needs: unity-ci-result
+   if: >-
+     !cancelled() && github.event_name == 'pull_request' &&
+     github.event.pull_request.head.repo.full_name == github.repository &&
+     (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
+   runs-on: ubuntu-latest
+   permissions:
+     statuses: write
+   steps:
+     - name: Report on the exact PR merge commit tested by Unity
+       env:
+         GH_TOKEN: ${{ github.token }}
+         COMMIT: ${{ github.sha }}
+         STATE: ${{ needs.unity-ci-result.result == 'success' && 'success' || 'failure' }}
+       run: |
+         gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+           -f state="$STATE" -f context="Unity Tests Required" \
+           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+
  fork-pr-unity-notice:
    name: Explain Unity test availability on fork PRs
-   if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+   if: >-
+     github.event_name == 'pull_request' &&
+     github.event.pull_request.head.repo.full_name != github.repository &&
+     (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
    runs-on: ubuntu-latest
    permissions: {}
    steps:
