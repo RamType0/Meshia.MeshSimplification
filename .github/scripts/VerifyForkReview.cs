@@ -2,65 +2,55 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 
 try
 {
     var repo = $"repos/{RequireEnvironment("GITHUB_REPOSITORY")}";
     var run = RequireId("SIGNAL_RUN");
-    using var artifacts = await GetJsonAsync($"{repo}/actions/runs/{run}/artifacts?name=fork-unity-review");
-    var entries = artifacts.RootElement.GetProperty("artifacts");
-    if (entries.GetArrayLength() != 1 || entries[0].GetProperty("expired").GetBoolean() ||
-        entries[0].GetProperty("size_in_bytes").GetInt64() > 4096)
+    var json = ReviewJsonContext.Default;
+    var artifacts = await GetJsonAsync($"{repo}/actions/runs/{run}/artifacts?name=fork-unity-review", json.ArtifactList);
+    if (artifacts.Artifacts is not [var artifact] || artifact.Expired || artifact.SizeInBytes > 4096)
     {
         throw new InvalidDataException("Missing or unexpected review artifact.");
     }
 
-    var artifact = GetId(entries[0]);
-    var (pr, review) = await ReadReviewSignalAsync($"{repo}/actions/artifacts/{artifact}/zip");
+    var (pr, reviewId) = await ReadReviewSignalAsync($"{repo}/actions/artifacts/{artifact.Id}/zip");
     var reviewerId = RequireId("REVIEWER_ID");
     var endpoint = $"{repo}/pulls/{pr}";
-    using var reviews = await GetJsonAsync($"{endpoint}/reviews?per_page=100", "--paginate", "--slurp");
-    var latest = reviews.RootElement.EnumerateArray()
-        .SelectMany(page => page.EnumerateArray())
-        .Where(candidate => candidate.GetProperty("user") is { ValueKind: JsonValueKind.Object } user &&
-            GetId(user) == reviewerId && GetString(candidate, "state") is "APPROVED" or "CHANGES_REQUESTED" or "DISMISSED")
-        .OrderByDescending(candidate => candidate.GetProperty("submitted_at").GetDateTimeOffset())
-        .ThenByDescending(GetId)
+    var pages = await GetJsonAsync($"{endpoint}/reviews?per_page=100", json.ReviewPages, "--paginate", "--slurp");
+    var latest = pages.SelectMany(page => page)
+        .Where(review => review.User?.Id == reviewerId &&
+            review.State is "APPROVED" or "CHANGES_REQUESTED" or "DISMISSED")
+        .OrderByDescending(review => review.SubmittedAt ?? throw new InvalidDataException("Missing review submission time."))
+        .ThenByDescending(review => review.Id)
         .FirstOrDefault();
-    if (latest.ValueKind == JsonValueKind.Undefined || GetId(latest) != review ||
-        GetString(latest, "state") != "APPROVED" ||
-        latest.GetProperty("submitted_at").GetDateTimeOffset() > DateTimeOffset.Parse(RequireEnvironment("SIGNAL_CREATED_AT")))
+    if (latest is not { State: "APPROVED", User: { } reviewer, SubmittedAt: { } submittedAt } ||
+        latest.Id != reviewId || submittedAt > DateTimeOffset.Parse(RequireEnvironment("SIGNAL_CREATED_AT")))
     {
         throw new InvalidDataException("No matching current approval from the review signal actor.");
     }
 
-    var reviewerLogin = GetString(latest.GetProperty("user"), "login");
-    using var access = await GetJsonAsync($"{repo}/collaborators/{Uri.EscapeDataString(reviewerLogin)}/permission");
-    if (GetId(access.RootElement.GetProperty("user")) != reviewerId ||
-        GetString(access.RootElement, "permission") is not ("write" or "admin" or "maintain"))
+    var access = await GetJsonAsync($"{repo}/collaborators/{Uri.EscapeDataString(reviewer.Login)}/permission", json.ReviewerAccess);
+    if (access.User.Id != reviewerId || access.Permission is not ("write" or "admin" or "maintain"))
     {
         throw new InvalidDataException("Reviewer must have Write or higher access to the base repository.");
     }
 
-    using var pull = await GetJsonAsync(endpoint);
-    var current = pull.RootElement;
-    var head = current.GetProperty("head");
-    var source = head.GetProperty("repo");
-    var baseBranch = current.GetProperty("base");
+    var pull = await GetJsonAsync(endpoint, json.PullRequest);
     var baseRepoId = RequireId("BASE_REPO_ID");
-    var sha = GetString(head, "sha");
-    if (GetString(current, "state") != "open" || current.GetProperty("draft").GetBoolean() ||
-        GetId(current.GetProperty("user")) == reviewerId ||
-        GetString(baseBranch, "ref") != RequireEnvironment("DEFAULT_BRANCH") ||
-        GetId(baseBranch.GetProperty("repo")) != baseRepoId || source.ValueKind != JsonValueKind.Object ||
-        GetId(source) == baseRepoId || GetId(source) != RequireId("HEAD_REPO_ID") ||
-        GetString(latest, "commit_id") != sha || !Regex.IsMatch(sha, @"\A[0-9a-f]{40}\z"))
+    var sha = pull.Head.Sha;
+    if (pull.State != "open" || pull.Draft || pull.User.Id == reviewerId ||
+        pull.Base.Ref != RequireEnvironment("DEFAULT_BRANCH") || pull.Base.Repo.Id != baseRepoId ||
+        pull.Head.Repo is not { } source || source.Id == baseRepoId || source.Id != RequireId("HEAD_REPO_ID") ||
+        latest.CommitId != sha || !Regex.IsMatch(sha, @"\A[0-9a-f]{40}\z"))
     {
         throw new InvalidDataException("Approval does not apply to the current open fork PR head.");
     }
 
-    var sourceRepository = GetString(source, "full_name");
+    var sourceRepository = source.FullName;
     if (!Regex.IsMatch(sourceRepository, @"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z"))
     {
         throw new InvalidDataException("Invalid fork repository name.");
@@ -80,11 +70,6 @@ static string RequireEnvironment(string name) => Environment.GetEnvironmentVaria
     ?? throw new InvalidOperationException($"Missing {name}.");
 
 static long RequireId(string name) => long.Parse(RequireEnvironment(name));
-
-static long GetId(JsonElement item) => item.GetProperty("id").GetInt64();
-
-static string GetString(JsonElement item, string property) => item.GetProperty(property).GetString()
-    ?? throw new InvalidDataException($"Missing {property} in GitHub API response.");
 
 static async Task<(long PullRequest, long Review)> ReadReviewSignalAsync(string endpoint)
 {
@@ -107,10 +92,11 @@ static async Task<(long PullRequest, long Review)> ReadReviewSignalAsync(string 
     return (long.Parse(match.Groups[1].Value), long.Parse(match.Groups[2].Value));
 }
 
-static async Task<JsonDocument> GetJsonAsync(string endpoint, params string[] options)
+static async Task<T> GetJsonAsync<T>(string endpoint, JsonTypeInfo<T> type, params string[] options) where T : class
 {
     using var data = await GetApiResponseAsync(endpoint, options);
-    return await JsonDocument.ParseAsync(data);
+    return await JsonSerializer.DeserializeAsync(data, type)
+        ?? throw new InvalidDataException("Missing GitHub API response body.");
 }
 
 /// <summary>Returns the GitHub CLI response at position zero; the caller owns the stream.</summary>
@@ -142,3 +128,23 @@ static async Task<MemoryStream> GetApiResponseAsync(string endpoint, params stri
         throw;
     }
 }
+
+internal sealed record ArtifactList(Artifact[] Artifacts);
+internal sealed record Artifact(long Id, bool Expired, long SizeInBytes);
+internal sealed record Account(long Id);
+internal sealed record Reviewer(long Id, string Login);
+internal sealed record Review(long Id, Reviewer? User, string State, DateTimeOffset? SubmittedAt = null, string? CommitId = null);
+internal sealed record ReviewerAccess(Account User, string Permission);
+internal sealed record PullRequest(string State, bool Draft, Account User, BaseBranch Base, HeadBranch Head);
+internal sealed record BaseBranch(string Ref, RepositoryId Repo);
+internal sealed record HeadBranch(string Sha, ForkRepository? Repo);
+internal sealed record RepositoryId(long Id);
+internal sealed record ForkRepository(long Id, string FullName);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
+    RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true)]
+[JsonSerializable(typeof(ArtifactList))]
+[JsonSerializable(typeof(Review[][]), TypeInfoPropertyName = "ReviewPages")]
+[JsonSerializable(typeof(ReviewerAccess))]
+[JsonSerializable(typeof(PullRequest))]
+internal partial class ReviewJsonContext : JsonSerializerContext;
