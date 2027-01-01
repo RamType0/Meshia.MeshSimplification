@@ -31,9 +31,10 @@ jobs:
    strategy:
      fail-fast: false
      matrix:
+       # Supported Unity LTS releases and the newest stable release (currently also LTS).
        unityVersion:
-         - 6000.0.51f1
-         - 6000.1.8f1
+         - 6000.3.31f1
+         - 6000.7.1f1
        testMode:
          - playmode
          - standalone
@@ -52,18 +53,6 @@ jobs:
             - com.vrchat.base
            
    steps:
-     - name: Free disk space for Unity Docker image
-       uses: jlumbroso/free-disk-space@v1.3.1
-       with:
-         # Unity and its SDKs run inside Docker; these host SDKs are unused.
-         android: true
-         dotnet: true
-         haskell: true
-         large-packages: false
-         docker-images: false
-         tool-cache: false
-         swap-storage: false
-
      - name: Create package testing project
        uses: RamType0/create-unity-project@v0.2.0
        with: 
@@ -80,18 +69,20 @@ jobs:
                 "com.unity.modules.animation": "1.0.0",
                 "com.unity.modules.physics2d": "1.0.0",
                 "com.unity.modules.video": "1.0.0",
-                "com.unity.testtools.codecoverage": "1.2.6"
+                "com.unity.testtools.codecoverage": "1.3.0"
               }
             }
             
      - name: Checkout repository
-       uses: actions/checkout@v4
+       uses: actions/checkout@v7.0.1
        with:
          path: ${{ env.PACKAGE_PATH }}
          submodules: recursive
          
      - name: Setup vrc-get
-       uses: anatawa12/sh-actions/setup-vrc-get@master
+       uses: anatawa12/sh-actions/setup-vrc-get@f9c21adb765795da862091abe434e960ab624483
+       with:
+         version: v1.9.3
        
      - name: Add Ram.Type-0 VPM repo
        run: vrc-get repo add https://ramtype0.github.io/VpmRepository/index.json
@@ -115,25 +106,8 @@ jobs:
      - name: Resolve VPM packages
        run: vrc-get resolve
        
-     - name: Create LFS file list
-       working-directory: ${{ env.PACKAGE_PATH }}
-       run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
-
-     - name: Restore LFS cache
-       uses: actions/cache@v3
-       with:
-         path: ${{ env.PACKAGE_PATH }}/.git/lfs
-         key: ${{ runner.os }}-lfs-${{ hashFiles('./.lfs-assets-id') }}
-
-     - name: Git LFS Pull
-       working-directory: ${{ env.PACKAGE_PATH }}
-       run: |
-         git lfs pull
-         git add .
-         git reset --hard
-
      - name: Cache Unity Library
-       uses: actions/cache@v4
+       uses: actions/cache@v6.1.0
        with:
          path: ${{ env.PROJECT_PATH }}/Library
          # Never restore a Library from another editor, test mode, VPM configuration, or project revision.
@@ -149,16 +123,16 @@ jobs:
          git init --initial-branch=ci-generated-project
          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --allow-empty -m "Initialize generated Unity test project"
 
-     - uses: game-ci/unity-test-runner@v4
+     - uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
        id: tests
        env:
          # latest-release lookup reads the environment, not the reporting input.
          GITHUB_TOKEN: ${{ github.token }}
-         # 6000.0 accepts the legacy ULF import but has no usable entitlement.
-         # Use the existing Unity account credentials directly for that editor.
-         UNITY_LICENSE: ${{ matrix.unityVersion != '6000.0.51f1' && secrets.UNITY_LICENSE || '' }}
        with:
          unityVersion: ${{ matrix.unityVersion }}
+         cliVersion: v0.1.86
+         # The new Unity 6 patches are published in image generation 4.
+         containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
          testMode: ${{ matrix.testMode }}
          artifactsPath: ${{ matrix.testMode }}-artifacts
          githubToken: ${{ github.token }}
@@ -166,13 +140,13 @@ jobs:
          coverageOptions: 'generateAdditionalMetrics;generateHtmlReport;generateBadgeReport;assemblyFilters:+Meshia.MeshSimplification.*'
          projectPath: ${{ env.PROJECT_PATH }}
 
-     - uses: actions/upload-artifact@v4
+     - uses: actions/upload-artifact@v7.0.2
        if: always() && steps.tests.outputs.artifactsPath != ''
        with:
          name: Test results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
          path: ${{ env.PROJECT_PATH }}/${{ steps.tests.outputs.artifactsPath }}
 
-     - uses: actions/upload-artifact@v4
+     - uses: actions/upload-artifact@v7.0.2
        if: always() && steps.tests.outputs.coveragePath != ''
        with:
          name: Coverage results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
