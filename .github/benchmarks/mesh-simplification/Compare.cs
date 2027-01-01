@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -40,24 +41,24 @@ string RenderComparison()
         throw new InvalidDataException("Unity versions differ");
     }
 
-    var notes = new List<string>();
+    var notes = new StringBuilder();
     if (baseline.Burst != candidate.Burst)
     {
-        notes.Add("Burst versions differ; timings reflect the dependency change as well.");
+        notes.Append("\n\n- Burst versions differ; timings reflect the dependency change as well.");
     }
 
-    var lines = new List<string>
-    {
-        "## Mesh simplification performance",
-        "",
-        $"Baseline: `{args[2]}` · Candidate: `{args[3]}`",
-        "",
-        $"Unity `{baseline.Unity}` · Burst `{baseline.Burst}` → `{candidate.Burst}` " +
-            $"(enabled) · {WarmupCount} warmups and {SampleCount} timed samples per case.",
-        "",
-        "| Workload | Input / target triangles | Output triangles (base → candidate) | Baseline median | Candidate median | Time change |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-    };
+    var markdown = new StringBuilder();
+    markdown.Append(
+        $"""
+        ## Mesh simplification performance
+
+        Baseline: `{args[2]}` · Candidate: `{args[3]}`
+
+        Unity `{baseline.Unity}` · Burst `{baseline.Burst}` → `{candidate.Burst}` (enabled) · {WarmupCount} warmups and {SampleCount} timed samples per case.
+
+        | Workload | Input / target triangles | Output triangles (base → candidate) | Baseline median | Candidate median | Time change |
+        | --- | ---: | ---: | ---: | ---: | ---: |
+        """);
 
     foreach (string name in expectedCases)
     {
@@ -75,20 +76,19 @@ string RenderComparison()
         if ((before.ActualTriangles, before.UnchangedMeshCount) != (after.ActualTriangles, after.UnchangedMeshCount))
         {
             delta = "—";
-            notes.Add($"`{name}`: output triangle count or number of unchanged meshes differs, so no speed change is reported.");
+            notes.Append($"\n\n- `{name}`: output triangle count or number of unchanged meshes differs, so no speed change is reported.");
         }
 
-        lines.Add(string.Create(CultureInfo.InvariantCulture,
-            $"| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} |"));
+        markdown.Append(CultureInfo.InvariantCulture,
+            $"\n| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} |");
     }
 
     var akane = baselineCases["akane-all-meshes"];
-    lines.Add("");
-    lines.Add(FormattableString.Invariant($"Akane: {akane.MeshCount} meshes · {akane.InputBlendShapes:N0} blend shapes."));
-    lines.Add("");
-    lines.Add("Negative means faster. This report does not gate merges. Small differences may be runner noise.");
-    lines.AddRange(notes.Select(note => $"\n- {note}"));
-    return string.Join('\n', lines);
+    markdown.Append(CultureInfo.InvariantCulture,
+        $"\n\nAkane: {akane.MeshCount} meshes · {akane.InputBlendShapes:N0} blend shapes.");
+    markdown.Append("\n\nNegative means faster. This report does not gate merges. Small differences may be runner noise.");
+    markdown.Append(notes);
+    return markdown.ToString();
 }
 
 (Report Report, Dictionary<string, Measurement> Cases) LoadReport(string path)
