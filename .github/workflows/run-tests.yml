@@ -86,7 +86,7 @@ jobs:
             }
             
      - name: Checkout repository
-       uses: actions/checkout@v4
+       uses: actions/checkout@v7.0.1
        with:
          path: ${{ env.PACKAGE_PATH }}
          submodules: recursive
@@ -119,7 +119,7 @@ jobs:
        run: vrc-get resolve
        
      - name: Cache Unity Library
-       uses: actions/cache@v4
+       uses: actions/cache@v6.1.0
        with:
          path: ${{ env.PROJECT_PATH }}/Library
          # Never restore a Library from another editor, test mode, VPM configuration, or project revision.
@@ -152,13 +152,13 @@ jobs:
          coverageOptions: 'generateAdditionalMetrics;generateHtmlReport;generateBadgeReport;assemblyFilters:+Meshia.MeshSimplification.*'
          projectPath: ${{ env.PROJECT_PATH }}
 
-     - uses: actions/upload-artifact@v4
+     - uses: actions/upload-artifact@v7.0.2
        if: always() && steps.tests.outputs.artifactsPath != ''
        with:
          name: Test results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
          path: ${{ env.PROJECT_PATH }}/${{ steps.tests.outputs.artifactsPath }}
 
-     - uses: actions/upload-artifact@v4
+     - uses: actions/upload-artifact@v7.0.2
        if: always() && steps.tests.outputs.coveragePath != ''
        with:
          name: Coverage results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
