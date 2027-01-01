@@ -1,0 +1,40 @@
+[*.cs]
+
+# Whitespace
+indent_style = space
+indent_size = 4
+end_of_line = lf
+
+# Braces
+csharp_new_line_before_open_brace = all
+csharp_prefer_braces = true
+dotnet_diagnostic.IDE0011.severity = warning
+
+# Naming: rules
+dotnet_diagnostic.IDE1006.severity = warning
+dotnet_naming_rule.locals_and_parameters_use_camel_case.symbols = locals_and_parameters
+dotnet_naming_rule.locals_and_parameters_use_camel_case.style = camel_case
+dotnet_naming_rule.locals_and_parameters_use_camel_case.severity = warning
+dotnet_naming_rule.interfaces.symbols = interfaces
+dotnet_naming_rule.interfaces.style = i_pascal_case
+dotnet_naming_rule.interfaces.severity = warning
+dotnet_naming_rule.type_parameters.symbols = type_parameters
+dotnet_naming_rule.type_parameters.style = t_pascal_case
+dotnet_naming_rule.type_parameters.severity = warning
+dotnet_naming_rule.declarations_use_pascal_case.symbols = pascal_case_declarations
+dotnet_naming_rule.declarations_use_pascal_case.style = pascal_case
+dotnet_naming_rule.declarations_use_pascal_case.severity = warning
+
+# Naming: symbol groups
+dotnet_naming_symbols.locals_and_parameters.applicable_kinds = local, parameter
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_symbols.type_parameters.applicable_kinds = type_parameter
+dotnet_naming_symbols.pascal_case_declarations.applicable_kinds = class, struct, enum, delegate, method, property, event, namespace
+
+# Naming: styles
+dotnet_naming_style.camel_case.capitalization = camel_case
+dotnet_naming_style.i_pascal_case.required_prefix = I
+dotnet_naming_style.i_pascal_case.capitalization = pascal_case
+dotnet_naming_style.t_pascal_case.required_prefix = T
+dotnet_naming_style.t_pascal_case.capitalization = pascal_case
+dotnet_naming_style.pascal_case.capitalization = pascal_case
