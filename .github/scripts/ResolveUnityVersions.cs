@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -77,14 +77,11 @@ SupportedUnitySeries[] ReadSupportedSeries()
 async Task<ILookup<UnitySeries, string>> GetHubReleasesAsync()
 {
     const string Query = """
-        {"query":"{ getUnityReleaseMajorVersions(platform: LINUX, architecture: X86_64) { latestUnityRelease { version stream } } }"}
+        { getUnityReleaseMajorVersions(platform: LINUX, architecture: X86_64) { latestUnityRelease { version stream } } }
         """;
-    using var content = new StringContent(Query, Encoding.UTF8, "application/json");
-    using var response = await http.PostAsync(UnityReleasesUrl, content);
+    using var response = await http.PostAsJsonAsync(UnityReleasesUrl, new GraphQlRequest(Query), UnityVersionJsonContext.Default.GraphQlRequest);
     response.EnsureSuccessStatusCode();
-    await using var stream = await response.Content.ReadAsStreamAsync();
-    using var document = await JsonDocument.ParseAsync(stream);
-    var root = document.RootElement;
+    var root = await response.Content.ReadFromJsonAsync(UnityVersionJsonContext.Default.JsonElement);
     if (root.TryGetProperty("errors", out var errors))
     {
         throw new InvalidOperationException($"Unity Hub GraphQL errors: {errors}");
@@ -273,5 +270,9 @@ internal readonly record struct SupportedUnitySeries(string PinnedVersion, Unity
 
 internal sealed record GameCiImage(string EditorVersion, UnityVersion Version);
 
+internal sealed record GraphQlRequest([property: JsonPropertyName("query")] string Query);
+
+[JsonSerializable(typeof(GraphQlRequest))]
+[JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(string[]))]
 internal partial class UnityVersionJsonContext : JsonSerializerContext;
