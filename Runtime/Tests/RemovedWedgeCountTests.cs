@@ -21,7 +21,11 @@ namespace Meshia.MeshSimplification.Tests
             using var triangles = new NativeArray<int3>(corners.Length / 3, Allocator.Temp);
             using var geometryFaces = new NativeParallelMultiHashMap<int, int>(corners.Length, Allocator.Temp);
             using var wedgeFaces = new NativeParallelMultiHashMap<int, int>(corners.Length, Allocator.Temp);
-            foreach (int parentId in parentIds) parents.Add(parentId);
+            foreach (int parentId in parentIds)
+            {
+                parents.Add(parentId);
+            }
+
             var queue = new GeometryMergeQueue
             {
                 Triangles = triangles,
@@ -38,9 +42,14 @@ namespace Meshia.MeshSimplification.Tests
                 for (int corner = 0; corner < 3; corner++)
                 {
                     if (corner == 0 || (wedges[corner] != wedges.x && (corner == 1 || wedges[corner] != wedges.y)))
+                    {
                         wedgeFaces.Add(wedges[corner], face);
+                    }
+
                     if (corner == 0 || (geometry[corner] != geometry.x && (corner == 1 || geometry[corner] != geometry.y)))
+                    {
                         geometryFaces.Add(geometry[corner], face);
+                    }
                 }
             }
             Assert.That(queue.CountRemovedVertices(0, 1), Is.EqualTo(expected), scenario);
