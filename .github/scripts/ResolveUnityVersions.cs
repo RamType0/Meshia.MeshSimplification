@@ -16,32 +16,9 @@ try
         throw new ArgumentException("Expected no arguments or --latest.");
     }
 
-    var configured = Environment.GetEnvironmentVariable(VariableName);
-    if (string.IsNullOrWhiteSpace(configured))
-    {
-        throw new ArgumentException($"Set the repository Actions variable {VariableName} to a JSON array of Unity versions.");
-    }
-
-    var pinned = JsonSerializer.Deserialize(configured, UnityVersionJsonContext.Default.StringArray);
-    if (pinned is not { Length: > 0 } || pinned.Any(string.IsNullOrWhiteSpace))
-    {
-        throw new ArgumentException($"{VariableName} must be a nonempty JSON array of version strings.");
-    }
-
-    var pinnedVersions = pinned.Select(ParseVersion).ToArray();
-    if (pinnedVersions.Select(version => (version.Major, version.Minor)).Distinct().Count() != pinned.Length)
-    {
-        throw new ArgumentException("Pin exactly one version per Unity series.");
-    }
-
-    var selected = pinned.ToArray();
-    if (latest)
-    {
-        for (var index = 0; index < pinned.Length; index++)
-        {
-            selected[index] = await FindLatestAsync(pinned[index], pinnedVersions[index]);
-        }
-    }
+    var supportedSeries = ReadSupportedSeries();
+    var pinned = supportedSeries.Select(series => series.PinnedVersion).ToArray();
+    var selected = latest ? await ResolveGameCiVersionsAsync(supportedSeries) : pinned;
 
     Console.WriteLine($"Pinned: {string.Join(", ", pinned)}; selected: {string.Join(", ", selected)}");
     var outputPath = Environment.GetEnvironmentVariable("GITHUB_OUTPUT")
@@ -64,6 +41,48 @@ catch (Exception exception) when (exception is ArgumentException or InvalidOpera
     return 1;
 }
 
+SupportedUnitySeries[] ReadSupportedSeries()
+{
+    var configured = Environment.GetEnvironmentVariable(VariableName);
+    if (string.IsNullOrWhiteSpace(configured))
+    {
+        throw new ArgumentException($"Set the repository Actions variable {VariableName} to a JSON array of Unity versions.");
+    }
+
+    var pinned = JsonSerializer.Deserialize(configured, UnityVersionJsonContext.Default.StringArray);
+    if (pinned is not { Length: > 0 } || pinned.Any(string.IsNullOrWhiteSpace))
+    {
+        throw new ArgumentException($"{VariableName} must be a nonempty JSON array of version strings.");
+    }
+
+    var series = pinned.Select(value => new SupportedUnitySeries(value, ParseVersion(value))).ToArray();
+    if (series.Select(target => target.Series).Distinct().Count() != series.Length)
+    {
+        throw new ArgumentException("Pin exactly one version per Unity series.");
+    }
+
+    return series;
+}
+
+async Task<string[]> ResolveGameCiVersionsAsync(SupportedUnitySeries[] supportedSeries)
+{
+    var selected = new string[supportedSeries.Length];
+    for (var index = 0; index < supportedSeries.Length; index++)
+    {
+        var target = supportedSeries[index];
+        var newest = (await GetGameCiImagesAsync(target.Series))
+            .MaxBy(image => image.Version);
+        if (newest is null || newest.Version < target.MinimumVersion)
+        {
+            throw new InvalidOperationException($"No GameCI image at or above pinned version {target.PinnedVersion}.");
+        }
+
+        selected[index] = newest.EditorVersion;
+    }
+
+    return selected;
+}
+
 Version ParseVersion(string value)
 {
     var match = versionPattern.Match(value);
@@ -75,11 +94,10 @@ Version ParseVersion(string value)
     return Version.Parse($"{match.Groups[1]}.{match.Groups[2]}.{match.Groups[3]}.{match.Groups[4]}");
 }
 
-async Task<string> FindLatestAsync(string pinned, Version minimum)
+async Task<List<GameCiImage>> GetGameCiImagesAsync(UnitySeries series)
 {
-    Version? newest = null;
-    string? selected = null;
-    await foreach (var tag in GetTagsAsync($"ubuntu-{minimum.Major}.{minimum.Minor}."))
+    var images = new List<GameCiImage>();
+    await foreach (var tag in GetTagsAsync($"ubuntu-{series.Major}.{series.Minor}."))
     {
         var match = tagPattern.Match(tag.GetProperty("name").GetString()!);
         if (!match.Success)
@@ -87,24 +105,17 @@ async Task<string> FindLatestAsync(string pinned, Version minimum)
             continue;
         }
 
-        var candidate = match.Groups[1].Value;
-        var version = ParseVersion(candidate);
-        if (version.Major != minimum.Major || version.Minor != minimum.Minor || version <= newest)
+        var editorVersion = match.Groups[1].Value;
+        var version = ParseVersion(editorVersion);
+        if (version.Major == series.Major && version.Minor == series.Minor &&
+            tag.GetProperty("images").EnumerateArray().Any(image =>
+                image.GetProperty("os").GetString() == "linux" && image.GetProperty("architecture").GetString() == "amd64"))
         {
-            continue;
-        }
-
-        if (tag.GetProperty("images").EnumerateArray().Any(image =>
-            image.GetProperty("os").GetString() == "linux" && image.GetProperty("architecture").GetString() == "amd64"))
-        {
-            newest = version;
-            selected = candidate;
+            images.Add(new GameCiImage(editorVersion, version));
         }
     }
 
-    return selected is not null && newest >= minimum
-        ? selected
-        : throw new InvalidOperationException($"No GameCI image at or above pinned version {pinned}.");
+    return images;
 }
 
 async IAsyncEnumerable<JsonElement> GetTagsAsync(string prefix, bool split = false)
@@ -146,6 +157,15 @@ async IAsyncEnumerable<JsonElement> GetTagsAsync(string prefix, bool split = fal
 
     throw new InvalidOperationException($"Too many GameCI tag pages for {prefix}.");
 }
+
+internal readonly record struct UnitySeries(int Major, int Minor);
+
+internal readonly record struct SupportedUnitySeries(string PinnedVersion, Version MinimumVersion)
+{
+    public UnitySeries Series => new(MinimumVersion.Major, MinimumVersion.Minor);
+}
+
+internal sealed record GameCiImage(string EditorVersion, Version Version);
 
 [JsonSerializable(typeof(string[]))]
 internal partial class UnityVersionJsonContext : JsonSerializerContext;
