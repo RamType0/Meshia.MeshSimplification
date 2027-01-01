@@ -137,7 +137,7 @@ jobs:
        with:
          path: ${{ env.PROJECT_PATH }}/Library
          # Never restore a Library from another editor, test mode, VPM configuration, or project revision.
-         key: unity-library-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.unityVersion }}-${{ matrix.testMode }}-vpm${{ join(matrix.vpmPackages, '-') }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+         key: unity-library-${{ runner.os }}-${{ runner.arch }}-${{ matrix.unityVersion }}-${{ matrix.testMode }}-vpm${{ join(matrix.vpmPackages, '-') }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
 
      - name: Initialize generated project Git metadata
        working-directory: ${{ env.PROJECT_PATH }}
