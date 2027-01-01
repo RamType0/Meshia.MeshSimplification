@@ -92,11 +92,7 @@ namespace Meshia.MeshSimplification.Performance
                 var inputCounts = sources.Select(CountTriangles).ToArray();
                 var parameters = sources.Select((source, index) => (
                     source,
-                    new MeshSimplificationTarget
-                    {
-                        Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount,
-                        Value = Math.Max(1, inputCounts[index] / 4),
-                    },
+                    Target: CreateTarget(inputCounts[index]),
                     options,
                     destinations[index])).ToArray();
                 var measurement = new Measurement
@@ -106,36 +102,34 @@ namespace Meshia.MeshSimplification.Performance
                     inputBlendShapes = sources.Sum(source => source.blendShapeCount),
                     inputBindPoses = sources.Sum(source => source.bindposes.Length),
                     inputTriangles = inputCounts.Sum(),
-                    targetTriangles = parameters.Sum(parameter => (int)parameter.Item2.Value),
+                    targetTriangles = parameters.Sum(parameter => (int)parameter.Target.Value),
                     milliseconds = new double[SampleCount],
                 };
                 int[] firstOutputCounts = null;
-                for (int i = -WarmupCount; i < SampleCount; i++)
-                {
-                    foreach (var destination in destinations)
+                RecordSamples(measurement,
+                    clearDestinations: () =>
                     {
-                        destination.Clear();
-                    }
-                    long start = Stopwatch.GetTimestamp();
-                    MeshSimplifier.SimplifyBatch(parameters);
-                    long elapsed = Stopwatch.GetTimestamp() - start;
-                    var outputCounts = destinations.Select(CountTriangles).ToArray();
-                    for (int meshIndex = 0; meshIndex < sources.Length; meshIndex++)
+                        foreach (var destination in destinations)
+                        {
+                            destination.Clear();
+                        }
+                    },
+                    simplify: () => MeshSimplifier.SimplifyBatch(parameters),
+                    validateOutput: _ =>
                     {
-                        Assert.That(outputCounts[meshIndex], Is.InRange(1, inputCounts[meshIndex]), sources[meshIndex].name);
-                    }
-                    if (firstOutputCounts == null)
-                    {
-                        firstOutputCounts = outputCounts;
-                        measurement.actualTriangles = outputCounts.Sum();
-                        measurement.unchangedMeshCount = outputCounts.Where((count, index) => count == inputCounts[index]).Count();
-                    }
-                    Assert.That(outputCounts, Is.EqualTo(firstOutputCounts));
-                    if (i >= 0)
-                    {
-                        measurement.milliseconds[i] = elapsed * 1000.0 / Stopwatch.Frequency;
-                    }
-                }
+                        var outputCounts = destinations.Select(CountTriangles).ToArray();
+                        for (int meshIndex = 0; meshIndex < sources.Length; meshIndex++)
+                        {
+                            Assert.That(outputCounts[meshIndex], Is.InRange(1, inputCounts[meshIndex]), sources[meshIndex].name);
+                        }
+                        if (firstOutputCounts == null)
+                        {
+                            firstOutputCounts = outputCounts;
+                            measurement.actualTriangles = outputCounts.Sum();
+                            measurement.unchangedMeshCount = outputCounts.Where((count, index) => count == inputCounts[index]).Count();
+                        }
+                        Assert.That(outputCounts, Is.EqualTo(firstOutputCounts));
+                    });
                 Assert.That(measurement.actualTriangles, Is.LessThan(measurement.inputTriangles));
                 return measurement;
             }
@@ -154,11 +148,7 @@ namespace Meshia.MeshSimplification.Performance
             try
             {
                 int inputTriangles = CountTriangles(source);
-                var target = new MeshSimplificationTarget
-                {
-                    Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount,
-                    Value = inputTriangles / 4,
-                };
+                var target = CreateTarget(inputTriangles);
                 var options = CreateOptions();
                 var measurement = new Measurement
                 {
@@ -167,33 +157,55 @@ namespace Meshia.MeshSimplification.Performance
                     inputBlendShapes = source.blendShapeCount,
                     inputBindPoses = source.bindposes.Length,
                     inputTriangles = inputTriangles,
-                    targetTriangles = inputTriangles / 4,
+                    targetTriangles = (int)target.Value,
                     milliseconds = new double[SampleCount],
                 };
-                for (int i = -WarmupCount; i < SampleCount; i++)
-                {
-                    destination.Clear();
-                    long start = Stopwatch.GetTimestamp();
-                    MeshSimplifier.Simplify(source, target, options, destination);
-                    long elapsed = Stopwatch.GetTimestamp() - start;
-                    int actualTriangles = CountTriangles(destination);
-                    Assert.That(actualTriangles, Is.InRange(1, inputTriangles - 1));
-                    if (i == -WarmupCount)
+                RecordSamples(measurement,
+                    clearDestinations: () => destination.Clear(),
+                    simplify: () => MeshSimplifier.Simplify(source, target, options, destination),
+                    validateOutput: isFirstIteration =>
                     {
-                        measurement.actualTriangles = actualTriangles;
-                    }
-                    Assert.That(actualTriangles, Is.EqualTo(measurement.actualTriangles));
-                    if (i >= 0)
-                    {
-                        measurement.milliseconds[i] = elapsed * 1000.0 / Stopwatch.Frequency;
-                    }
-                }
+                        int actualTriangles = CountTriangles(destination);
+                        Assert.That(actualTriangles, Is.InRange(1, inputTriangles - 1));
+                        if (isFirstIteration)
+                        {
+                            measurement.actualTriangles = actualTriangles;
+                        }
+                        Assert.That(actualTriangles, Is.EqualTo(measurement.actualTriangles));
+                    });
                 return measurement;
             }
             finally
             {
                 Object.DestroyImmediate(destination);
             }
+        }
+
+        /// <summary>Times only simplification; output clearing and validation run outside the measured interval.</summary>
+        private static void RecordSamples(Measurement measurement, Action clearDestinations, Action simplify,
+            Action<bool> validateOutput)
+        {
+            for (int sampleIndex = -WarmupCount; sampleIndex < SampleCount; sampleIndex++)
+            {
+                clearDestinations();
+                long start = Stopwatch.GetTimestamp();
+                simplify();
+                long elapsed = Stopwatch.GetTimestamp() - start;
+                validateOutput(sampleIndex == -WarmupCount);
+                if (sampleIndex >= 0)
+                {
+                    measurement.milliseconds[sampleIndex] = elapsed * 1000.0 / Stopwatch.Frequency;
+                }
+            }
+        }
+
+        private static MeshSimplificationTarget CreateTarget(int inputTriangles)
+        {
+            return new MeshSimplificationTarget
+            {
+                Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount,
+                Value = Math.Max(1, inputTriangles / 4),
+            };
         }
 
         private static MeshSimplifierOptions CreateOptions()
