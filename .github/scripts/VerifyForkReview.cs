@@ -57,6 +57,7 @@ try
 
     if (pull is { State: "closed", Merged: true })
     {
+        await File.AppendAllLinesAsync(RequireEnvironment("GITHUB_OUTPUT"), ["outcome=already-merged"]);
         Console.WriteLine($"Skipping Unity tests: PR #{pullNumber} is already merged.");
         return 0;
     }
@@ -67,7 +68,7 @@ try
     }
 
     await File.AppendAllLinesAsync(RequireEnvironment("GITHUB_OUTPUT"),
-        [$"commit={sha}", $"repository={sourceRepository}"]);
+        ["outcome=run", $"commit={sha}", $"repository={sourceRepository}"]);
     return 0;
 }
 catch (Exception error)

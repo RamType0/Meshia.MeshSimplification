@@ -38,6 +38,7 @@ jobs:
      contents: read
      pull-requests: read
    outputs:
+     outcome: ${{ steps.verify.outputs.outcome }}
      commit: ${{ steps.verify.outputs.commit }}
      repository: ${{ steps.verify.outputs.repository }}
    steps:
@@ -59,13 +60,29 @@ jobs:
          SIGNAL_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
        run: dotnet run --file .github/scripts/VerifyForkReview.cs
+     - name: Validate approval verification outputs
+       env:
+         OUTCOME: ${{ steps.verify.outputs.outcome }}
+         COMMIT: ${{ steps.verify.outputs.commit }}
+         REPOSITORY: ${{ steps.verify.outputs.repository }}
+       run: |
+         case "$OUTCOME" in
+           already-merged)
+             [[ -z "$COMMIT" && -z "$REPOSITORY" ]] && exit 0
+             ;;
+           run)
+             [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && exit 0
+             ;;
+         esac
+         echo "::error::Missing or invalid approval verification outputs."
+         exit 1
 
  resolve-unity-versions:
    needs: verify-fork-review
    # Fork PRs cannot access the base repository's Unity settings and license.
    if: >-
      always() && !cancelled() &&
-     (github.event_name != 'workflow_run' || (needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.commit != '')) &&
+     (github.event_name != 'workflow_run' || (needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.outcome == 'run')) &&
      (github.event_name != 'schedule' || !github.event.repository.fork) &&
      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
    runs-on: ubuntu-latest
@@ -131,7 +148,7 @@ jobs:
  report-approved-fork:
    name: Report approved fork Unity result
    needs: [verify-fork-review, approved-fork-test]
-   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.commit != '' }}
+   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.outcome == 'run' }}
    runs-on: ubuntu-latest
    permissions:
      statuses: write
