@@ -1,11 +1,14 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 const string VariableName = "UNITY_SUPPORTED_LTS_VERSIONS";
-const string TagsUrl = "https://hub.docker.com/v2/repositories/unityci/editor/tags/";
+const string UnityReleasesUrl = "https://services.api.unity.com/unity/editor/release/v1/releases";
+const string GameCiRegistry = "https://registry-1.docker.io/v2/unityci/editor";
+const string GameCiTokenUrl = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:unityci/editor:pull";
 var versionPattern = new Regex(@"\A([0-9]+)\.([0-9]+)\.([0-9]+)f([0-9]+)\z");
-var tagPattern = new Regex(@"\Aubuntu-([0-9]+\.[0-9]+\.[0-9]+f[0-9]+)-linux-il2cpp-4\z");
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
 try
@@ -18,7 +21,12 @@ try
 
     var supportedSeries = ReadSupportedSeries();
     var pinned = supportedSeries.Select(series => series.PinnedVersion).ToArray();
-    var selected = latest ? await ResolveGameCiVersionsAsync(supportedSeries) : pinned;
+    var selected = pinned;
+    if (latest)
+    {
+        var officialReleases = await GetOfficialLtsReleasesAsync();
+        selected = await ResolveGameCiVersionsAsync(officialReleases, supportedSeries);
+    }
 
     Console.WriteLine($"Pinned: {string.Join(", ", pinned)}; selected: {string.Join(", ", selected)}");
     var outputPath = Environment.GetEnvironmentVariable("GITHUB_OUTPUT")
@@ -26,7 +34,7 @@ try
     await File.AppendAllLinesAsync(outputPath,
     [
         $"versions={JsonSerializer.Serialize(selected, UnityVersionJsonContext.Default.StringArray)}",
-        $"changed={(selected.SequenceEqual(pinned) ? "false" : "true")}",
+        $"changed={(selected.ToHashSet(StringComparer.Ordinal).SetEquals(pinned) ? "false" : "true")}",
     ]);
     return 0;
 }
@@ -64,23 +72,85 @@ SupportedUnitySeries[] ReadSupportedSeries()
     return series;
 }
 
-async Task<string[]> ResolveGameCiVersionsAsync(SupportedUnitySeries[] supportedSeries)
+async Task<ILookup<UnitySeries, string>> GetOfficialLtsReleasesAsync()
 {
-    var selected = new string[supportedSeries.Length];
-    for (var index = 0; index < supportedSeries.Length; index++)
+    const int PageSize = 25;
+    var releases = new HashSet<string>(StringComparer.Ordinal);
+    var offset = 0;
+    while (true)
     {
-        var target = supportedSeries[index];
-        var newest = (await GetGameCiImagesAsync(target.Series))
-            .MaxBy(image => image.Version);
-        if (newest is null || newest.Version < target.MinimumVersion)
+        var url = $"{UnityReleasesUrl}?stream=LTS&limit={PageSize}&offset={offset}";
+        await using var stream = await http.GetStreamAsync(url);
+        using var document = await JsonDocument.ParseAsync(stream);
+        var response = document.RootElement;
+        var results = response.GetProperty("results");
+        foreach (var release in results.EnumerateArray())
         {
-            throw new InvalidOperationException($"No GameCI image at or above pinned version {target.PinnedVersion}.");
+            var version = release.GetProperty("version").GetString()!;
+            if (release.GetProperty("stream").GetString() == "LTS" && versionPattern.IsMatch(version))
+            {
+                releases.Add(version);
+            }
         }
 
-        selected[index] = newest.EditorVersion;
+        offset += results.GetArrayLength();
+        if (offset >= response.GetProperty("total").GetInt32())
+        {
+            break;
+        }
+
+        if (results.GetArrayLength() == 0)
+        {
+            throw new InvalidOperationException("Unity's LTS release list ended before its reported total.");
+        }
     }
 
-    return selected;
+    if (releases.Count == 0)
+    {
+        throw new InvalidOperationException("Unity's release API returned no stable LTS releases.");
+    }
+
+    var series = releases.ToLookup(release => UnitySeries.FromVersion(ParseVersion(release)));
+    Console.WriteLine($"Unity official API: {releases.Count} stable LTS releases in {series.Count} series.");
+    return series;
+}
+
+async Task<string[]> ResolveGameCiVersionsAsync(
+    ILookup<UnitySeries, string> officialReleases, SupportedUnitySeries[] supportedSeries)
+{
+    var selected = new List<GameCiImage>();
+    var pinnedBySeries = supportedSeries.ToDictionary(target => target.Series);
+    foreach (var series in pinnedBySeries.Keys)
+    {
+        if (!officialReleases.Contains(series))
+        {
+            throw new InvalidOperationException($"Pinned Unity series {series.Major}.{series.Minor} is not in the official LTS list.");
+        }
+    }
+
+    using var tokenDocument = await GetJsonAsync(GameCiTokenUrl);
+    var token = tokenDocument.RootElement.GetProperty("token").GetString()!;
+    foreach (var releases in officialReleases)
+    {
+        var series = releases.Key;
+        var newest = await FindLatestGameCiImageAsync(series, releases, token);
+        if (pinnedBySeries.TryGetValue(series, out var target) &&
+            (newest is null || newest.Version < target.MinimumVersion))
+        {
+            throw new InvalidOperationException($"No official LTS release with a GameCI image at or above pinned version {target.PinnedVersion}.");
+        }
+
+        if (newest is null)
+        {
+            Console.WriteLine($"Skipping LTS series {series.Major}.{series.Minor}: no matching GameCI image.");
+            continue;
+        }
+
+        selected.Add(newest);
+        Console.WriteLine($"LTS series {series.Major}.{series.Minor}: {newest.EditorVersion} has a matching GameCI image.");
+    }
+
+    return selected.OrderBy(image => image.Version).Select(image => image.EditorVersion).ToArray();
 }
 
 Version ParseVersion(string value)
@@ -94,75 +164,109 @@ Version ParseVersion(string value)
     return Version.Parse($"{match.Groups[1]}.{match.Groups[2]}.{match.Groups[3]}.{match.Groups[4]}");
 }
 
-async Task<List<GameCiImage>> GetGameCiImagesAsync(UnitySeries series)
+async Task<GameCiImage?> FindLatestGameCiImageAsync(UnitySeries series, IEnumerable<string> releases, string token)
 {
-    var images = new List<GameCiImage>();
-    await foreach (var tag in GetTagsAsync($"ubuntu-{series.Major}.{series.Minor}."))
+    var tags = await GetGameCiTagsAsync($"ubuntu-{series.Major}.{series.Minor}.", token);
+    foreach (var release in releases.Select(value => new GameCiImage(value, ParseVersion(value)))
+        .OrderByDescending(image => image.Version))
     {
-        var match = tagPattern.Match(tag.GetProperty("name").GetString()!);
-        if (!match.Success)
+        var tag = $"ubuntu-{release.EditorVersion}-linux-il2cpp-4";
+        if (!tags.Contains(tag))
         {
             continue;
         }
 
-        var editorVersion = match.Groups[1].Value;
-        var version = ParseVersion(editorVersion);
-        if (version.Major == series.Major && version.Minor == series.Minor &&
-            tag.GetProperty("images").EnumerateArray().Any(image =>
-                image.GetProperty("os").GetString() == "linux" && image.GetProperty("architecture").GetString() == "amd64"))
+        const string IndexMediaTypes = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
+        using var manifest = await GetJsonAsync($"{GameCiRegistry}/manifests/{tag}", token, IndexMediaTypes);
+        if (manifest.RootElement.GetProperty("manifests").EnumerateArray().Any(image =>
+            image.TryGetProperty("platform", out var platform) &&
+            platform.GetProperty("os").GetString() == "linux" &&
+            platform.GetProperty("architecture").GetString() == "amd64"))
         {
-            images.Add(new GameCiImage(editorVersion, version));
+            return release;
         }
     }
 
-    return images;
+    return null;
 }
 
-async IAsyncEnumerable<JsonElement> GetTagsAsync(string prefix, bool split = false)
+async Task<HashSet<string>> GetGameCiTagsAsync(string prefix, string token)
 {
-    for (var page = 1; page <= 10; page++)
+    const int PageSize = 10_000;
+    var matching = new HashSet<string>(StringComparer.Ordinal);
+    // Tags are listed lexically. Start at this series and stop at the next prefix.
+    var cursor = prefix;
+    while (true)
     {
-        var url = $"{TagsUrl}?name={Uri.EscapeDataString(prefix)}&page_size=100&page={page}";
-        await using var stream = await http.GetStreamAsync(url);
-        using var document = await JsonDocument.ParseAsync(stream);
-        var result = document.RootElement;
-        if (result.GetProperty("count").GetInt32() > 1000)
+        using var document = await GetJsonAsync($"{GameCiRegistry}/tags/list?n={PageSize}&last={Uri.EscapeDataString(cursor)}", token);
+        var page = document.RootElement.GetProperty("tags");
+        if (page.ValueKind == JsonValueKind.Null || page.GetArrayLength() == 0)
         {
-            if (split)
+            return matching;
+        }
+
+        foreach (var value in page.EnumerateArray())
+        {
+            var tag = value.GetString()!;
+            if (!tag.StartsWith(prefix, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"Too many GameCI tags for {prefix}.");
+                return matching;
             }
 
-            // Anonymous Docker Hub requests cannot enumerate beyond offset 900.
-            foreach (var digit in "0123456789")
+            if (tag.EndsWith("-linux-il2cpp-4", StringComparison.Ordinal))
             {
-                await foreach (var tag in GetTagsAsync(prefix + digit, split: true))
-                {
-                    yield return tag;
-                }
+                matching.Add(tag);
             }
-            yield break;
         }
 
-        foreach (var tag in result.GetProperty("results").EnumerateArray())
+        var nextCursor = page[page.GetArrayLength() - 1].GetString()!;
+        if (string.CompareOrdinal(nextCursor, cursor) <= 0)
         {
-            yield return tag;
+            throw new InvalidOperationException($"GameCI tag pagination did not advance for {prefix}.");
         }
-
-        if (result.GetProperty("next").ValueKind == JsonValueKind.Null)
-        {
-            yield break;
-        }
+        cursor = nextCursor;
     }
-
-    throw new InvalidOperationException($"Too many GameCI tag pages for {prefix}.");
 }
 
-internal readonly record struct UnitySeries(int Major, int Minor);
+async Task<JsonDocument> GetJsonAsync(string url, string? token = null, string? accept = null)
+{
+    for (var attempt = 0; ; attempt++)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (token is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+        if (accept is not null)
+        {
+            request.Headers.Accept.ParseAdd(accept);
+        }
+
+        using var response = await http.SendAsync(request);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt < 2)
+        {
+            var retryAfter = response.Headers.RetryAfter;
+            var delay = retryAfter?.Delta ?? (retryAfter?.Date - DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(10 * (attempt + 1));
+            if (delay <= TimeSpan.FromMinutes(1))
+            {
+                await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.Zero);
+                continue;
+            }
+        }
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync();
+        return await JsonDocument.ParseAsync(stream);
+    }
+}
+
+internal readonly record struct UnitySeries(int Major, int Minor)
+{
+    public static UnitySeries FromVersion(Version version) => new(version.Major, version.Minor);
+}
 
 internal readonly record struct SupportedUnitySeries(string PinnedVersion, Version MinimumVersion)
 {
-    public UnitySeries Series => new(MinimumVersion.Major, MinimumVersion.Minor);
+    public UnitySeries Series => UnitySeries.FromVersion(MinimumVersion);
 }
 
 internal sealed record GameCiImage(string EditorVersion, Version Version);

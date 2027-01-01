@@ -169,8 +169,8 @@ jobs:
        with:
          unityVersion: ${{ matrix.unityVersion }}
          cliVersion: v0.1.86
-         # The new Unity 6 patches are published in image generation 4.
-         containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
+         # Weekly discovery checks generation 4; the fixed VRChat jobs use generation 3.
+         containerRegistryImageVersion: ${{ matrix.testMode == 'editmode' && '3' || '4' }}
          testMode: ${{ matrix.testMode }}
          artifactsPath: ${{ matrix.testMode }}-artifacts
          githubToken: ${{ github.token }}
