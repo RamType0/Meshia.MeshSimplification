@@ -7,7 +7,7 @@ on:
        description: Verify the latest GameCI patches without opening an update PR
        type: boolean
        default: false
- # GitHub runs schedules on the default branch; promotion targets that same branch.
+ # GitHub starts scheduled runs on main; weekly tests and update PRs target develop.
  schedule:
    - cron: '23 3 * * 1'
  push:
@@ -24,6 +24,7 @@ on:
 
 env:
  PROJECT_PATH: .
+ WEEKLY_BASE_BRANCH: develop
  PACKAGE_PATH: ./Packages/${{ github.event.repository.name }}
  UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
  UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -35,17 +36,20 @@ jobs:
    permissions:
      contents: read
    outputs:
+     commit: ${{ steps.resolve.outputs.commit }}
      versions: ${{ steps.resolve.outputs.versions }}
      changed: ${{ steps.resolve.outputs.changed }}
    steps:
-     - uses: actions/checkout@v4
+     - uses: actions/checkout@v7.0.1
        with:
+         ref: ${{ github.event_name == 'schedule' && env.WEEKLY_BASE_BRANCH || '' }}
          persist-credentials: false
      - name: Resolve exact Unity versions
        id: resolve
        env:
          LATEST_PATCHES: ${{ github.event_name == 'schedule' || inputs.latest-patches }}
        run: |
+         echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
          if [[ "$LATEST_PATCHES" == true ]]; then
            python3 .github/scripts/unity_versions.py --latest
          else
@@ -104,6 +108,7 @@ jobs:
      - name: Checkout repository
        uses: actions/checkout@v7.0.1
        with:
+         ref: ${{ github.event_name == 'schedule' && needs.resolve-unity-versions.outputs.commit || '' }}
          path: ${{ env.PACKAGE_PATH }}
          submodules: recursive
          
@@ -191,19 +196,23 @@ jobs:
    concurrency:
      group: weekly-unity-version-update
    steps:
-     - uses: actions/checkout@v4
+     - uses: actions/checkout@v7.0.1
+       with:
+         ref: ${{ needs.resolve-unity-versions.outputs.commit }}
      - name: Open an update PR for the tested versions
        env:
          GH_TOKEN: ${{ github.token }}
-         BASE_BRANCH: ${{ github.event.repository.default_branch }}
+         BASE_BRANCH: ${{ env.WEEKLY_BASE_BRANCH }}
+         TESTED_COMMIT: ${{ needs.resolve-unity-versions.outputs.commit }}
          TESTED_VERSIONS: ${{ needs.resolve-unity-versions.outputs.versions }}
        run: |
+         set -euo pipefail
          base="$(git ls-remote --exit-code origin "refs/heads/$BASE_BRANCH" | cut -f1)"
-         if [[ "$base" != "$GITHUB_SHA" ]]; then
-           echo 'The default branch advanced during testing; skipping promotion.'
+         if [[ "$base" != "$TESTED_COMMIT" ]]; then
+           echo 'The target branch advanced during testing; skipping promotion.'
            exit 0
          fi
-         branch="ci/weekly-unity-${GITHUB_SHA:0:12}"
+         branch="ci/weekly-unity-${TESTED_COMMIT:0:12}-$(printf %s "$TESTED_VERSIONS" | sha256sum | cut -c1-12)"
          if [[ -n "$(gh pr list --state open --base "$BASE_BRANCH" --head "$branch" --json number --jq '.[].number')" ]]; then
            echo 'An update PR already exists for this tested revision.'
            exit 0
@@ -213,6 +222,11 @@ jobs:
          git switch -c "$branch"
          git add .github/unity-versions.json
          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update tested Unity patches'
-         git push origin "HEAD:refs/heads/$branch"
+         if [[ -n "$(git ls-remote origin "refs/heads/$branch")" ]]; then
+           git fetch origin "refs/heads/$branch"
+           git diff --exit-code HEAD FETCH_HEAD
+         else
+           git push origin "HEAD:refs/heads/$branch"
+         fi
          gh pr create --base "$BASE_BRANCH" --head "$branch" --title 'Update tested Unity patches' \
            --body "All Unity test configurations passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. This updates only the pinned Unity patches; VRChat EditMode is unchanged."
