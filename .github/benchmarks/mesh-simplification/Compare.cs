@@ -1,0 +1,153 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+const int WarmupCount = 5;
+const int SampleCount = 15;
+string[] expectedCases = ["akane-all-meshes", "grid", "grid-uv-seam"];
+var jsonOptions = new JsonSerializerOptions
+{
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true,
+};
+
+var jsonContext = new BenchmarkJsonContext(jsonOptions);
+
+if (args.Length != 4)
+{
+    Console.Error.WriteLine("Usage: dotnet run --file Compare.cs -- <baseline.json> <candidate.json> <baseline-sha> <candidate-sha>");
+    return 1;
+}
+
+try
+{
+    Console.Write(RenderComparison());
+    return 0;
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+{
+    Console.Error.WriteLine($"Unable to compare benchmarks: {error.Message}");
+    return 1;
+}
+
+string RenderComparison()
+{
+    var (baseline, baselineCases) = LoadReport(args[0]);
+    var (candidate, candidateCases) = LoadReport(args[1]);
+    if (baseline.Unity != candidate.Unity)
+    {
+        throw new InvalidDataException("Unity versions differ");
+    }
+
+    var notes = new StringBuilder();
+    if (baseline.Burst != candidate.Burst)
+    {
+        notes.AppendLine().AppendLine("- Burst versions differ; timings reflect the dependency change as well.");
+    }
+
+    var markdown = new StringBuilder();
+    markdown.AppendLine(
+        $"""
+        ## Mesh simplification performance
+
+        Baseline: `{args[2]}` · Candidate: `{args[3]}`
+
+        Unity `{baseline.Unity}` · Burst `{baseline.Burst}` → `{candidate.Burst}` (enabled) · {WarmupCount} warmups and {SampleCount} timed samples per case.
+
+        | Workload | Input / target triangles | Output triangles (base → candidate) | Baseline median | Candidate median | Time change |
+        | --- | ---: | ---: | ---: | ---: | ---: |
+        """);
+
+    foreach (string name in expectedCases)
+    {
+        var before = baselineCases[name];
+        var after = candidateCases[name];
+        if ((before.InputTriangles, before.TargetTriangles, before.InputBlendShapes, before.InputBindPoses, before.MeshCount) !=
+            (after.InputTriangles, after.TargetTriangles, after.InputBlendShapes, after.InputBindPoses, after.MeshCount))
+        {
+            throw new InvalidDataException($"{name}: input or target metadata differs");
+        }
+
+        double baselineMedian = Median(before.Milliseconds);
+        double candidateMedian = Median(after.Milliseconds);
+        string delta = FormattableString.Invariant($"{(candidateMedian / baselineMedian - 1) * 100:+0.0;-0.0;+0.0}%");
+        if ((before.ActualTriangles, before.UnchangedMeshCount) != (after.ActualTriangles, after.UnchangedMeshCount))
+        {
+            delta = "—";
+            notes.AppendLine().AppendLine($"- `{name}`: output triangle count or number of unchanged meshes differs, so no speed change is reported.");
+        }
+
+        markdown.AppendLine(CultureInfo.InvariantCulture,
+            $"| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} |");
+    }
+
+    var akane = baselineCases["akane-all-meshes"];
+    markdown.AppendLine().AppendLine(CultureInfo.InvariantCulture,
+        $"Akane: {akane.MeshCount} meshes · {akane.InputBlendShapes:N0} blend shapes.");
+    markdown.AppendLine().AppendLine("Negative means faster. This report does not gate merges. Small differences may be runner noise.");
+    markdown.Append(notes);
+    return markdown.ToString();
+}
+
+(Report Report, Dictionary<string, Measurement> Cases) LoadReport(string path)
+{
+    using var stream = File.OpenRead(path);
+    Report report;
+    try
+    {
+        report = JsonSerializer.Deserialize(stream, jsonContext.Report) ?? throw new JsonException("Expected a report object");
+    }
+    catch (JsonException error)
+    {
+        throw new InvalidDataException($"{path}: {error.Message}", error);
+    }
+
+    if (!report.BurstEnabled || report.Warmups != WarmupCount)
+    {
+        throw new InvalidDataException($"{path}: expected Burst enabled and {WarmupCount} warmup iterations");
+    }
+
+    var cases = new Dictionary<string, Measurement>(StringComparer.Ordinal);
+    foreach (var measurement in report.Cases)
+    {
+        if (measurement is null || !expectedCases.Contains(measurement.Name, StringComparer.Ordinal) ||
+            !cases.TryAdd(measurement.Name, measurement))
+        {
+            throw new InvalidDataException($"{path}: expected one result per benchmark case");
+        }
+        if (measurement.Milliseconds.Length != SampleCount ||
+            measurement.Milliseconds.Any(ms => !double.IsFinite(ms) || ms <= 0))
+        {
+            throw new InvalidDataException($"{path}: invalid samples for {measurement.Name}");
+        }
+        if (measurement.ActualTriangles <= 0 || measurement.ActualTriangles >= measurement.InputTriangles)
+        {
+            throw new InvalidDataException($"{path}: invalid output triangle count for {measurement.Name}");
+        }
+    }
+    if (cases.Count != expectedCases.Length)
+    {
+        throw new InvalidDataException($"{path}: expected one result per benchmark case");
+    }
+    var akane = cases["akane-all-meshes"];
+    if (akane.MeshCount != 16 || akane.InputBlendShapes <= 0 || akane.InputBindPoses <= 0)
+    {
+        throw new InvalidDataException($"{path}: expected 16 Akane meshes with blend shapes and bind poses");
+    }
+    return (report, cases);
+}
+
+static double Median(double[] samples)
+{
+    return samples.Order().ElementAt(samples.Length / 2);
+}
+
+sealed record Report(string Unity, string Burst, bool BurstEnabled, int Warmups, Measurement?[] Cases);
+
+sealed record Measurement(string Name, int MeshCount, int UnchangedMeshCount, int InputBlendShapes,
+    int InputBindPoses, int InputTriangles, int TargetTriangles, int ActualTriangles, double[] Milliseconds);
+
+[JsonSerializable(typeof(Report))]
+sealed partial class BenchmarkJsonContext : JsonSerializerContext;

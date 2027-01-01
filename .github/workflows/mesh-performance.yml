@@ -1,0 +1,155 @@
+name: Mesh simplification performance
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: Baseline branch, tag, or commit in this repository
+        default: develop
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - 'Runtime/**'
+      - 'package.json'
+      - '.github/benchmarks/mesh-simplification/**'
+      - '.github/workflows/mesh-performance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare mesh performance on Unity ${{ matrix.unityVersion }}
+    # The Unity license is unavailable to fork PRs. Do not use pull_request_target
+    # to run candidate code with credentials from the base repository.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        unityVersion: ${{ fromJSON(vars.UNITY_SUPPORTED_VERSIONS) }}
+        include:
+          # VRChat SDK editor version.
+          - unityVersion: 2022.3.22f1
+    env:
+      UNITY_VERSION: ${{ matrix.unityVersion }}
+      BENCHMARK_PATH: candidate/.github/benchmarks/mesh-simplification
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+          lfs: true
+          submodules: recursive
+
+      - name: Checkout baseline
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.baseline_ref }}
+          path: baseline
+          persist-credentials: false
+          lfs: true
+          submodules: recursive
+
+      - name: Prepare matching Unity projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            project="unity-$variant"
+            mkdir -p "$project"/{Assets/MeshPerformance,Packages,ProjectSettings}
+            package="$project/Packages/com.ramtype0.meshia.mesh-simplification"
+            mkdir -p "$package"
+            tar --exclude='./.github' --exclude='./.git' -C "$variant" -cf - . | tar -C "$package" -xf -
+            cp "$BENCHMARK_PATH/MeshSimplificationPerformance.cs" "$BENCHMARK_PATH/Meshia.MeshSimplification.Performance.Tests.asmdef" "$project/Assets/MeshPerformance/"
+            cp "$BENCHMARK_PATH/Akane.fbx" "$BENCHMARK_PATH/Akane.fbx.meta" "$project/Assets/MeshPerformance/"
+            printf 'm_EditorVersion: %s\n' "$UNITY_VERSION" > "$project/ProjectSettings/ProjectVersion.txt"
+            cat > "$project/Packages/manifest.json" <<'JSON'
+          {
+            "dependencies": {
+              "com.unity.modules.animation": "1.0.0",
+              "com.unity.test-framework": "1.4.6"
+            }
+          }
+          JSON
+            git -C "$project" init --initial-branch=ci-generated-project
+            git -C "$project" -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+              commit --allow-empty -m 'Initialize generated benchmark project'
+          done
+
+      - name: Set up vrc-get
+        uses: anatawa12/sh-actions/setup-vrc-get@f9c21adb765795da862091abe434e960ab624483
+        with:
+          version: v1.9.3
+
+      - name: Resolve package dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          vrc-get repo add https://ramtype0.github.io/VpmRepository/index.json
+          (cd unity-baseline && vrc-get resolve)
+          (cd unity-candidate && vrc-get resolve)
+
+      - name: Measure baseline
+        uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          cliVersion: v0.1.86
+          containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
+          # Use the CLI exit code; this workflow does not create check runs.
+          githubToken: ''
+          projectPath: unity-baseline
+          testMode: editmode
+          artifactsPath: artifacts-baseline
+          customParameters: -assemblyNames Meshia.MeshSimplification.Performance.Tests --burst-force-sync-compilation
+
+      - name: Measure candidate
+        uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          cliVersion: v0.1.86
+          containerRegistryImageVersion: ${{ matrix.unityVersion == '2022.3.22f1' && '3' || '4' }}
+          # Use the CLI exit code; this workflow does not create check runs.
+          githubToken: ''
+          projectPath: unity-candidate
+          testMode: editmode
+          artifactsPath: artifacts-candidate
+          customParameters: -assemblyNames Meshia.MeshSimplification.Performance.Tests --burst-force-sync-compilation
+
+      - name: Set up .NET for report generation
+        uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish comparison to the job summary
+        shell: bash
+        run: |
+          dotnet run --file "$BENCHMARK_PATH/Compare.cs" -- \
+            unity-baseline/mesh-performance.json unity-candidate/mesh-performance.json \
+            "$(git -C baseline rev-parse HEAD)" "$(git -C candidate rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw measurements and Unity test output
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mesh-performance-results-${{ matrix.unityVersion }}
+          path: |
+            unity-baseline/mesh-performance.json
+            unity-candidate/mesh-performance.json
+            unity-baseline/Packages/packages-lock.json
+            unity-candidate/Packages/packages-lock.json
+            artifacts-baseline/
+            artifacts-candidate/
