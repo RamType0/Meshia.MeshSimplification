@@ -65,7 +65,7 @@ jobs:
    # Fork PRs cannot access the base repository's Unity settings and license.
    if: >-
      always() && !cancelled() &&
-     (github.event_name != 'workflow_run' || needs.verify-fork-review.result == 'success') &&
+     (github.event_name != 'workflow_run' || (needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.commit != '')) &&
      (github.event_name != 'schedule' || !github.event.repository.fork) &&
      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
    runs-on: ubuntu-latest
@@ -131,7 +131,7 @@ jobs:
  report-approved-fork:
    name: Report approved fork Unity result
    needs: [verify-fork-review, approved-fork-test]
-   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' }}
+   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.commit != '' }}
    runs-on: ubuntu-latest
    permissions:
      statuses: write

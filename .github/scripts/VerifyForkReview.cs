@@ -41,18 +41,29 @@ try
     var pull = await GetJsonAsync(pullEndpoint, json.PullRequest);
     var baseRepoId = RequireId("BASE_REPO_ID");
     var sha = pull.Head.Sha;
-    if (pull.State != "open" || pull.Draft || pull.User.Id == reviewerId ||
+    if (pull.Draft || pull.User.Id == reviewerId ||
         pull.Base.Ref != RequireEnvironment("DEFAULT_BRANCH") || pull.Base.Repo.Id != baseRepoId ||
         pull.Head.Repo is not { } source || source.Id == baseRepoId ||
         sha != RequireEnvironment("SIGNAL_HEAD_SHA") || latest.CommitId != sha || !Regex.IsMatch(sha, @"\A[0-9a-f]{40}\z"))
     {
-        throw new InvalidDataException("Approval does not apply to the current open fork PR head.");
+        throw new InvalidDataException("Approval does not apply to the current fork PR head.");
     }
 
     var sourceRepository = source.FullName;
     if (!Regex.IsMatch(sourceRepository, @"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z"))
     {
         throw new InvalidDataException("Invalid fork repository name.");
+    }
+
+    if (pull is { State: "closed", Merged: true })
+    {
+        Console.WriteLine($"Skipping Unity tests: PR #{pullNumber} is already merged.");
+        return 0;
+    }
+
+    if (pull.State != "open" || pull.Merged)
+    {
+        throw new InvalidDataException("Approved fork PR is not open.");
     }
 
     await File.AppendAllLinesAsync(RequireEnvironment("GITHUB_OUTPUT"),
@@ -125,7 +136,7 @@ internal sealed record Account(long Id);
 internal sealed record Reviewer(long Id, string Login);
 internal sealed record Review(long Id, Reviewer? User, string State, DateTimeOffset? SubmittedAt = null, string? CommitId = null);
 internal sealed record ReviewerAccess(Account User, string Permission);
-internal sealed record PullRequest(string State, bool Draft, Account User, BaseBranch Base, HeadBranch Head);
+internal sealed record PullRequest(string State, bool Merged, bool Draft, Account User, BaseBranch Base, HeadBranch Head);
 internal sealed record BaseBranch(string Ref, RepositoryId Repo);
 internal sealed record HeadBranch(string Sha, ForkRepository? Repo);
 internal sealed record RepositoryId(long Id);
