@@ -26,22 +26,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      UNITY_VERSION: 6000.1.8f1
+      UNITY_VERSION: 6000.3.31f1
       BENCHMARK_PATH: candidate/.github/benchmarks/mesh-simplification
     steps:
-      - name: Free disk space for the Unity image and both projects
-        uses: jlumbroso/free-disk-space@v1.3.1
-        with:
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          docker-images: false
-          tool-cache: false
-          swap-storage: false
-
       - name: Checkout candidate
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           path: candidate
           persist-credentials: false
@@ -49,7 +38,7 @@ jobs:
           submodules: recursive
 
       - name: Checkout baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha || inputs.baseline_ref }}
           path: baseline
@@ -84,7 +73,9 @@ jobs:
           done
 
       - name: Set up vrc-get
-        uses: anatawa12/sh-actions/setup-vrc-get@master
+        uses: anatawa12/sh-actions/setup-vrc-get@f9c21adb765795da862091abe434e960ab624483
+        with:
+          version: v1.9.3
 
       - name: Resolve package dependencies
         shell: bash
@@ -95,7 +86,7 @@ jobs:
           (cd unity-candidate && vrc-get resolve)
 
       - name: Measure baseline
-        uses: game-ci/unity-test-runner@v4
+        uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -103,13 +94,17 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
+          cliVersion: v0.1.86
+          containerRegistryImageVersion: 4
+          # Use the CLI exit code; this workflow does not create check runs.
+          githubToken: ''
           projectPath: unity-baseline
           testMode: editmode
           artifactsPath: artifacts-baseline
           customParameters: -assemblyNames Meshia.Performance.Tests --burst-force-sync-compilation
 
       - name: Measure candidate
-        uses: game-ci/unity-test-runner@v4
+        uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -117,13 +112,17 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
+          cliVersion: v0.1.86
+          containerRegistryImageVersion: 4
+          # Use the CLI exit code; this workflow does not create check runs.
+          githubToken: ''
           projectPath: unity-candidate
           testMode: editmode
           artifactsPath: artifacts-candidate
           customParameters: -assemblyNames Meshia.Performance.Tests --burst-force-sync-compilation
 
       - name: Set up .NET for report generation
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
 
@@ -136,7 +135,7 @@ jobs:
 
       - name: Upload raw measurements and Unity test output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mesh-performance-results
           path: |
