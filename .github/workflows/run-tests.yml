@@ -1,6 +1,9 @@
 name: Run Tests
 
 on:
+ workflow_run:
+   workflows: [Fork Unity Review Signal]
+   types: [completed]
  workflow_dispatch:
    inputs:
      latest-patches:
@@ -22,13 +25,50 @@ on:
      - '*.md'
      - '.gitignore'
 
-env:
- PROJECT_PATH: .
- PACKAGE_PATH: ./Packages/${{ github.event.repository.name }}
-
 jobs:
+ verify-fork-review:
+   if: >-
+     github.event_name == 'workflow_run' &&
+     github.event.workflow_run.event == 'pull_request_review' &&
+     github.event.workflow_run.conclusion == 'success' &&
+     github.event.workflow_run.path == '.github/workflows/fork-review.yml' &&
+     github.event.workflow_run.head_repository.id != github.event.repository.id
+   runs-on: ubuntu-latest
+   permissions:
+     actions: read
+     contents: read
+     pull-requests: read
+   outputs:
+     commit: ${{ steps.verify.outputs.commit }}
+     repository: ${{ steps.verify.outputs.repository }}
+   steps:
+     - uses: actions/checkout@v7.0.1
+       with:
+         ref: ${{ github.sha }}
+         persist-credentials: false
+     - uses: actions/setup-dotnet@v6.1.0
+       with:
+         dotnet-version: 10.0.x
+     - name: Verify maintainer approval for current fork head
+       id: verify
+       env:
+         GH_TOKEN: ${{ github.token }}
+         SIGNAL_RUN: ${{ github.event.workflow_run.id }}
+         SIGNAL_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+         REVIEWER_ID: ${{ github.event.workflow_run.actor.id }}
+         BASE_REPO_ID: ${{ github.event.repository.id }}
+         HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+       run: dotnet run --file .github/scripts/VerifyForkReview.cs
+
  resolve-unity-versions:
-   if: github.event_name != 'schedule' || !github.event.repository.fork
+   needs: verify-fork-review
+   # Fork PRs cannot access the base repository's Unity settings and license.
+   if: >-
+     always() && !cancelled() &&
+     (github.event_name != 'workflow_run' || needs.verify-fork-review.result == 'success') &&
+     (github.event_name != 'schedule' || !github.event.repository.fork) &&
+     (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
    runs-on: ubuntu-latest
    permissions:
      contents: read
@@ -47,9 +87,10 @@ jobs:
        id: resolve
        env:
          UNITY_SUPPORTED_VERSIONS: ${{ vars.UNITY_SUPPORTED_VERSIONS }}
+         APPROVED_COMMIT: ${{ needs.verify-fork-review.outputs.commit }}
          LATEST_PATCHES: ${{ github.event_name == 'schedule' || inputs.latest-patches }}
        run: |
-         echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+         echo "commit=${APPROVED_COMMIT:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
          if [[ "$LATEST_PATCHES" == true ]]; then
            dotnet run --file .github/scripts/ResolveUnityVersions.cs -- --latest
          else
@@ -58,140 +99,58 @@ jobs:
 
  test:
    needs: resolve-unity-versions
-   name: Test in ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
+   if: github.event_name != 'workflow_run'
+   uses: ./.github/workflows/unity-test-matrix.yml
    permissions:
      contents: read
      checks: write
+   with:
+     versions: ${{ needs.resolve-unity-versions.outputs.versions }}
+     repository: ${{ github.repository }}
+     ref: ${{ github.event_name == 'schedule' && needs.resolve-unity-versions.outputs.commit || '' }}
+     report-checks: true
+   secrets:
+     UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+     UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+     UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+
+ approved-fork-test:
+   needs: [resolve-unity-versions, verify-fork-review]
+   if: github.event_name == 'workflow_run'
+   uses: ./.github/workflows/unity-test-matrix.yml
+   permissions:
+     contents: read
+   with:
+     versions: ${{ needs.resolve-unity-versions.outputs.versions }}
+     repository: ${{ needs.verify-fork-review.outputs.repository }}
+     ref: ${{ needs.verify-fork-review.outputs.commit }}
+     report-checks: false
+   secrets:
+     UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+
+ report-approved-fork:
+   name: Report approved fork Unity result
+   needs: [verify-fork-review, approved-fork-test]
+   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' }}
    runs-on: ubuntu-latest
-   strategy:
-     fail-fast: false
-     matrix:
-       unityVersion: ${{ fromJSON(needs.resolve-unity-versions.outputs.versions) }}
-       testMode:
-         - playmode
-         - standalone
-       vpmPackages:
-         - []
-       include:
-         - unityVersion: 2022.3.22f1
-           testMode: editmode
-           vpmPackages: 
-            - com.vrchat.base
-            - nadena.dev.ndmf
-         - unityVersion: 2022.3.22f1
-           testMode: editmode
-           vpmPackages: 
-            - nadena.dev.modular-avatar
-            - com.vrchat.base
-           
+   permissions:
+     statuses: write
    steps:
-     - name: Create package testing project
-       uses: RamType0/create-unity-project@v0.2.0
-       with: 
-         projectPath: ${{ env.PROJECT_PATH }}
-         unityVersion: ${{ matrix.unityVersion }}
-         # com.vrchat.base/DOTween also needs com.unity.modules.physics2d.
-         # com.vrchat.base is missing dependency to com.unity.modules.video
-         # com.unity.xr.oculus (Referenced by com.vrchat.base) is missing dependency to com.unity.modules.androidjni
-         # Until https://github.com/bdunderscore/ndmf/pull/655 is merged into stable version, we need to define com.unity.modules.animation dependency explicitly. 
-         manifest: |
-            {
-              "dependencies": {
-                "com.unity.modules.androidjni": "1.0.0",
-                "com.unity.modules.animation": "1.0.0",
-                "com.unity.modules.physics2d": "1.0.0",
-                "com.unity.modules.video": "1.0.0",
-                "com.unity.testtools.codecoverage": "1.3.0"
-              }
-            }
-            
-     - name: Checkout repository
-       uses: actions/checkout@v7.0.1
-       with:
-         ref: ${{ github.event_name == 'schedule' && needs.resolve-unity-versions.outputs.commit || '' }}
-         path: ${{ env.PACKAGE_PATH }}
-         submodules: recursive
-         
-     - name: Setup vrc-get
-       uses: anatawa12/sh-actions/setup-vrc-get@f9c21adb765795da862091abe434e960ab624483
-       with:
-         version: v1.9.3
-       
-     - name: Add Ram.Type-0 VPM repo
-       run: vrc-get repo add https://ramtype0.github.io/VpmRepository/index.json
-       
-     - name: Add bd_ VPM repo
-       run: vrc-get repo add https://vpm.nadena.dev/vpm.json
-       
-     - name: Install VPM packages
-       working-directory: ${{ env.PROJECT_PATH }}
-       run: |
-        printf '%s\n' "$VPM_PACKAGES" | while IFS= read -r package; do
-          if [ -n "${package:-}" ]; then
-            echo "installing $package" >&2
-            vrc-get install -y "$package"
-          fi
-        done
-       shell: bash
+     - name: Report approved test result on the exact fork commit
+       if: github.event_name == 'workflow_run' && needs.verify-fork-review.result == 'success'
        env:
-         VPM_PACKAGES: ${{ join(matrix.vpmPackages, fromJSON('"\n"')) }}
-         
-     - name: Resolve VPM packages
-       run: vrc-get resolve
-       
-     - name: Cache Unity Library
-       uses: actions/cache@v6.1.0
-       with:
-         path: ${{ env.PROJECT_PATH }}/Library
-         # Never restore a Library from another editor, test mode, VPM configuration, or project revision.
-         key: unity-library-${{ runner.os }}-${{ runner.arch }}-${{ matrix.unityVersion }}-${{ matrix.testMode }}-vpm${{ join(matrix.vpmPackages, '-') }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
-
-     - name: Initialize generated project Git metadata
-       working-directory: ${{ env.PROJECT_PATH }}
-       shell: bash
+         GH_TOKEN: ${{ github.token }}
+         COMMIT: ${{ needs.verify-fork-review.outputs.commit }}
+         STATE: ${{ needs.approved-fork-test.result == 'success' && 'success' || 'failure' }}
        run: |
-         # The CLI queries Git at the project root, not the nested package checkout.
-         # An empty commit supplies version metadata without tracking generated files
-         # or changing the package's independent Git repository.
-         git init --initial-branch=ci-generated-project
-         git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --allow-empty -m "Initialize generated Unity test project"
-
-     - uses: game-ci/unity-test-runner@bc6f9fd0366fedf9f18b938c5e7a8e9d9714269a # v4.4.1
-       id: tests
-       env:
-         UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-         UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-         UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-         # latest-release lookup reads the environment, not the reporting input.
-         GITHUB_TOKEN: ${{ github.token }}
-       with:
-         unityVersion: ${{ matrix.unityVersion }}
-         cliVersion: v0.1.86
-         # Weekly discovery checks generation 4; the fixed VRChat jobs use generation 3.
-         containerRegistryImageVersion: ${{ matrix.testMode == 'editmode' && '3' || '4' }}
-         testMode: ${{ matrix.testMode }}
-         artifactsPath: ${{ matrix.testMode }}-artifacts
-         githubToken: ${{ github.token }}
-         checkName: ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }} Test Results
-         coverageOptions: 'generateAdditionalMetrics;generateHtmlReport;generateBadgeReport;assemblyFilters:+Meshia.MeshSimplification.*'
-         projectPath: ${{ env.PROJECT_PATH }}
-
-     - uses: actions/upload-artifact@v7.0.2
-       if: always() && steps.tests.outputs.artifactsPath != ''
-       with:
-         name: Test results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
-         path: ${{ env.PROJECT_PATH }}/${{ steps.tests.outputs.artifactsPath }}
-
-     - uses: actions/upload-artifact@v7.0.2
-       if: always() && steps.tests.outputs.coveragePath != ''
-       with:
-         name: Coverage results for ${{ matrix.testMode }} on ${{ matrix.unityVersion }}${{ matrix.vpmPackages[0] != null && ' with VPM packages ' || '' }}${{ join(matrix.vpmPackages, ', ') }}
-         path: ${{ env.PROJECT_PATH }}/${{ steps.tests.outputs.coveragePath }}
+         gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+           -f state="$STATE" -f context="Approved Fork Unity" \
+           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
  unity-ci-result:
    name: Unity CI Result
    needs: [resolve-unity-versions, test]
-   if: ${{ always() && (github.event_name != 'schedule' || !github.event.repository.fork) }}
+   if: ${{ always() && github.event_name != 'workflow_run' && needs.resolve-unity-versions.result != 'skipped' }}
    runs-on: ubuntu-latest
    permissions: {}
    steps:
@@ -217,3 +176,13 @@ jobs:
              echo 'To adopt these versions, set the repository Actions variable `UNITY_SUPPORTED_VERSIONS` to the JSON above.'
            fi
          } >> "$GITHUB_STEP_SUMMARY"
+
+ fork-pr-unity-notice:
+   name: Explain Unity test availability on fork PRs
+   if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+   runs-on: ubuntu-latest
+   permissions: {}
+   steps:
+     - name: Report that Unity tests did not run
+       run: |
+         echo 'Unity tests were not run: a maintainer with Write access or higher must approve the current commit in a PR review to trigger licensed Unity tests.' >> "$GITHUB_STEP_SUMMARY"
