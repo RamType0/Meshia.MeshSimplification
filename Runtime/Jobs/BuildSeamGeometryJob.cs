@@ -74,7 +74,11 @@ namespace Meshia.MeshSimplification
 
                 var faceKey = triangle.x < triangle.y && triangle.x < triangle.z ? triangle
                     : triangle.y < triangle.z ? triangle.yzx : triangle.zxy;
-                if (!seenRawFaces.Add(faceKey)) continue;
+                if (!seenRawFaces.Add(faceKey))
+                {
+                    continue;
+                }
+
                 for (int corner = 0; corner < 3; corner++)
                 {
                     var vertexA = GeometryParents[triangle[corner]];
@@ -135,7 +139,11 @@ namespace Meshia.MeshSimplification
             for (int i = 0; i < stride; ++i)
             {
                 int x = vertexA * stride + i;
-                if (VertexBlendWeightBuffer[vertexB * stride + i] > 0f) ++positiveB;
+                if (VertexBlendWeightBuffer[vertexB * stride + i] > 0f)
+                {
+                    ++positiveB;
+                }
+
                 float weight = VertexBlendWeightBuffer[x];
                 // Only positive weights affect seam matching; ignore NaN.
                 if (!(weight > 0f))
@@ -155,7 +163,10 @@ namespace Meshia.MeshSimplification
                         break;
                     }
                 }
-                if (!matched) return false;
+                if (!matched)
+                {
+                    return false;
+                }
             }
 
             return positiveA == positiveB;

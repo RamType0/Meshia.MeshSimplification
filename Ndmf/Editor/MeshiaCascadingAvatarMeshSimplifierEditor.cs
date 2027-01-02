@@ -39,7 +39,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
 
         private void RefreshEntries()
         {
-            if(Target.transform.parent == null)
+            if (Target.transform.parent == null)
             {
                 return;
             }
@@ -65,7 +65,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
             editorVisualTreeAsset.CloneTree(root);
 
             serializedObject.Update();
-            
+
             root.Bind(serializedObject);
             var attachedToRootWarning = root.Q<HelpBox>("AttachedToRootWarning");
             var mainElement = root.Q<VisualElement>("MainElement");
@@ -100,7 +100,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
             targetTriangleCountPresetDropdownField.choices = TargetTriangleCountPresetNameToValue.Keys.ToList();
             targetTriangleCountPresetDropdownField.RegisterValueChangedCallback(changeEvent =>
             {
-                if(TargetTriangleCountPresetNameToValue.TryGetValue(changeEvent.newValue, out var value))
+                if (TargetTriangleCountPresetNameToValue.TryGetValue(changeEvent.newValue, out var value))
                 {
                     TargetTriangleCountProperty.intValue = value;
                     serializedObject.ApplyModifiedProperties();
@@ -133,8 +133,14 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                 var countLabel = $"Current: {current} / {sum}";
                 var labelWidth1 = 7f * countLabel.ToString().Count();
                 var isOverflow = TargetTriangleCountProperty.intValue < current;
-                if (isOverflow) EditorGUILayout.LabelField(countLabel + " - Overflow!", GUIStyleHelper.RedStyle, GUILayout.Width(labelWidth1));
-                else EditorGUILayout.LabelField(countLabel, GUILayout.Width(labelWidth1));
+                if (isOverflow)
+                {
+                    EditorGUILayout.LabelField(countLabel + " - Overflow!", GUIStyleHelper.RedStyle, GUILayout.Width(labelWidth1));
+                }
+                else
+                {
+                    EditorGUILayout.LabelField(countLabel, GUILayout.Width(labelWidth1));
+                }
             };
             removeInvalidEntriesButton.clicked += () =>
             {
@@ -145,7 +151,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                 for (int i = 0; i < entries.Count;)
                 {
                     var entry = entries[i];
-                    if(entry.IsValid(target))
+                    if (entry.IsValid(target))
                     {
                         i++;
                     }
@@ -204,9 +210,9 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                     targetPathField.value = entry.RendererObjectReference.referencePath;
                     targetObjectField.style.display = DisplayStyle.None;
                 }
-                
 
-                if(TryGetOriginalTriangleCount(entry, true, out var originalTriangleCount))
+
+                if (TryGetOriginalTriangleCount(entry, true, out var originalTriangleCount))
                 {
                     targetTriangleCountSlider.highValue = originalTriangleCount;
 
@@ -218,7 +224,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                 else
                 {
                     targetTriangleCountSlider.visible = false;
-                    
+
                     unknownOriginalTriangleCountField.style.display = DisplayStyle.Flex;
 
 
@@ -289,7 +295,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                     Toggle preserveBorderEdgesBoneToggle = new(bone.ToString());
                     preserveBorderEdgesBoneToggle.RegisterValueChangedCallback(changeEvent =>
                     {
-                        if(itemRoot.userData is int itemIndex)
+                        if (itemRoot.userData is int itemIndex)
                         {
                             var preserveBorderEdgesBonesProperty = EntriesProperty.GetArrayElementAtIndex(itemIndex).FindPropertyRelative(nameof(MeshiaCascadingAvatarMeshSimplifierRendererEntry.PreserveBorderEdgesBones));
                             serializedObject.Update();
@@ -306,7 +312,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
 
                             serializedObject.ApplyModifiedProperties();
                         }
-                        
+
                     });
                     preserveBorderEdgesBonesFoldout.Add(preserveBorderEdgesBoneToggle);
                 }
@@ -381,7 +387,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
             {
                 return TryGetOriginalTriangleCount(entry, preferPreview, out triangleCount);
             }
-            if(entry.GetTargetRenderer(Target) is not { } targetRenderer)
+            if (entry.GetTargetRenderer(Target) is not { } targetRenderer)
             {
                 triangleCount = -1;
                 return false;
@@ -393,7 +399,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
             }
             else
             {
-                
+
                 if (RendererUtility.GetMesh(targetRenderer) is { } mesh)
                 {
                     triangleCount = Math.Min(mesh.GetTriangleCount(), entry.TargetTriangleCount);
@@ -470,17 +476,20 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                         adjustableTotal += triangleCount;
                     }
                 }
-                
+
                 if (adjustableTotal == 0) { Debug.LogError("Adjustable total is 0"); break; }
-                
+
                 var adjustableTargetCount = targetTotalCount - (currentTotal - adjustableTotal);
                 if (adjustableTargetCount <= 0) { Debug.LogError("Adjustable target count is 0"); break; }
-                
+
                 // 比例配分で調整
                 var proportion = (float)adjustableTargetCount / adjustableTotal;
                 for (int i = 0; i < entries.Count; i++)
                 {
-                    if (i == fixedIndex) continue;
+                    if (i == fixedIndex)
+                    {
+                        continue;
+                    }
 
                     var entry = entries[i];
                     if (!entry.IsValid(target))
@@ -488,13 +497,13 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                         continue;
                     }
                     var entryProperty = entriesProperty.GetArrayElementAtIndex(i);
-                    
+
                     if (entry.Enabled && !entry.Fixed)
                     {
 
                         TryGetSimplifiedTriangleCount(entry, false, out var currentValue);
                         TryGetOriginalTriangleCount(entry, false, out var maxTriangleCount);
-                        
+
                         var newValue = Mathf.Clamp((int)(currentValue * proportion), 0, maxTriangleCount);
                         entry.TargetTriangleCount = newValue;
                     }
@@ -539,7 +548,11 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
         {
             get
             {
-                if (m_iconButtonStyle == null) m_iconButtonStyle = InitIconButtonStyle();
+                if (m_iconButtonStyle == null)
+                {
+                    m_iconButtonStyle = InitIconButtonStyle();
+                }
+
                 return m_iconButtonStyle;
             }
         }
@@ -554,7 +567,11 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
         {
             get
             {
-                if (m_redStyle == null) m_redStyle = InitRedStyle();
+                if (m_redStyle == null)
+                {
+                    m_redStyle = InitRedStyle();
+                }
+
                 return m_redStyle;
             }
         }

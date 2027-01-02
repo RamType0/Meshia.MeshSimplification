@@ -35,7 +35,10 @@ namespace Meshia.MeshSimplification
         {
             FixedList32Bytes<int2> pairs = default;
             if (!GeometryFaces.TryGetFirstValue(absorbedGeometryVertex, out int triangle, out var iterator))
+            {
                 return default;
+            }
+
             do
             {
                 var wedges = Triangles[triangle];
@@ -88,7 +91,10 @@ namespace Meshia.MeshSimplification
         {
             for (int i = 0; i < Count; i++)
             {
-                if (this[i].y == wedge) return true;
+                if (this[i].y == wedge)
+                {
+                    return true;
+                }
             }
 
             return false;
@@ -103,7 +109,11 @@ namespace Meshia.MeshSimplification
             for (int i = 0; i < Count; i++)
             {
                 var pair = this[i];
-                if (pair.x != replacedWedge) continue;
+                if (pair.x != replacedWedge)
+                {
+                    continue;
+                }
+
                 replacementWedge = pair.y;
                 return true;
             }

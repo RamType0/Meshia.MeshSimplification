@@ -44,7 +44,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                 {
                     var meshiaMeshSimplifiers = context.AvatarRootObject.GetComponentsInChildren<MeshiaMeshSimplifier>(true);
 #if ENABLE_MODULAR_AVATAR
-                    
+
                     var meshiaCascadingMeshSimplifiers = context.AvatarRootObject.GetComponentsInChildren<MeshiaCascadingAvatarMeshSimplifier>(true);
 #endif
 
@@ -52,7 +52,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                     {
                         foreach (var meshiaMeshSimplifier in meshiaMeshSimplifiers)
                         {
-                            if(meshiaMeshSimplifier.enabled && meshiaMeshSimplifier.TryGetComponent<Renderer>(out var renderer))
+                            if (meshiaMeshSimplifier.enabled && meshiaMeshSimplifier.TryGetComponent<Renderer>(out var renderer))
                             {
                                 var sourceMesh = RendererUtility.GetRequiredMesh(renderer);
                                 Mesh simplifiedMesh = new();
@@ -65,7 +65,11 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                         {
                             foreach (var entry in meshiaCascadingMeshSimplifier.Entries)
                             {
-                                if (!entry.IsValid(meshiaCascadingMeshSimplifier) || !entry.Enabled) continue;
+                                if (!entry.IsValid(meshiaCascadingMeshSimplifier) || !entry.Enabled)
+                                {
+                                    continue;
+                                }
+
                                 var mesh = RendererUtility.GetRequiredMesh(entry.GetTargetRenderer(meshiaCascadingMeshSimplifier)!);
                                 var target = new MeshSimplificationTarget() { Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount, Value = entry.TargetTriangleCount };
                                 Mesh simplifiedMesh = new();
@@ -84,7 +88,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
 
                             foreach (var meshiaMeshSimplifier in meshiaMeshSimplifiers)
                             {
-                                if(meshiaMeshSimplifier.enabled && meshiaMeshSimplifier.TryGetComponent<Renderer>(out var renderer))
+                                if (meshiaMeshSimplifier.enabled && meshiaMeshSimplifier.TryGetComponent<Renderer>(out var renderer))
                                 {
                                     var (mesh, target, options, _, simplifiedMesh) = parameters[i++];
                                     if (context.AssetContainer != null)
@@ -105,7 +109,11 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
                             {
                                 foreach (var cascadingTarget in meshiaCascadingMeshSimplifier.Entries)
                                 {
-                                    if (!cascadingTarget.IsValid(meshiaCascadingMeshSimplifier) || !cascadingTarget.Enabled) continue;
+                                    if (!cascadingTarget.IsValid(meshiaCascadingMeshSimplifier) || !cascadingTarget.Enabled)
+                                    {
+                                        continue;
+                                    }
+
                                     var renderer = cascadingTarget.GetTargetRenderer(meshiaCascadingMeshSimplifier)!;
                                     var (mesh, target, options, _, simplifiedMesh) = parameters[i++];
                                     if (context.AssetContainer != null)

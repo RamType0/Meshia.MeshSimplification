@@ -55,7 +55,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
             }
 
             TriangleCountCache[original] = (proxyMesh.GetTriangleCount(), simplifiedMesh.GetTriangleCount());
-         
+
             return new NdmfMeshSimplifierPreviewNode(simplifiedMesh);
         }
 

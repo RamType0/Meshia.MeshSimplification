@@ -259,7 +259,9 @@ namespace Meshia.MeshSimplification
                 .FindWedgeReplacements(survivingGeometryVertex: survivingGeometryVertex, absorbedGeometryVertex: absorbedGeometryVertex);
             // Copy the face indices before changing the reverse lookup.
             foreach (int triangleIndex in GeometryFaces.GetValuesForKey(absorbedGeometryVertex))
+            {
                 absorbedFaceIndices.Add(triangleIndex);
+            }
 
             InterpolateGeometryMergeAttributes(survivingGeometryVertex, absorbedGeometryVertex, merge.Position, wedgeReplacements);
             UpdateGeometryMergeFaces(survivingGeometryVertex, absorbedGeometryVertex, absorbedFaceIndices,
@@ -270,10 +272,12 @@ namespace Meshia.MeshSimplification
             ExtrapolateSurvivingGeometryWedges(survivingWedges, wedgeReplacements, merge.Position);
             UpdateSurvivingGeometryWedges(survivingGeometryVertex, survivingWedges, merge.Position);
             foreach (int wedge in wedgesWithRemovedReferences)
+            {
                 if (!VertexContainingTriangles.ContainsKey(wedge))
                 {
                     DiscardVertex(wedge);
                 }
+            }
 
             UpdateMergedGeometryState(survivingGeometryVertex, absorbedGeometryVertex, merge.Position);
             RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences);
@@ -568,9 +572,15 @@ namespace Meshia.MeshSimplification
             // A changed wedge can affect the cost per vertex of any edge in its faces.
             AddGeometryFaceVertices(survivingGeometryVertex, affectedGeometryVertices);
             foreach (int wedge in wedgesWithRemovedReferences)
+            {
                 AddGeometryFaceVertices(GeometryParents[wedge], affectedGeometryVertices);
+            }
 
-            foreach (int geometryVertex in affectedGeometryVertices) GeometryVersions[geometryVertex]++;
+            foreach (int geometryVertex in affectedGeometryVertices)
+            {
+                GeometryVersions[geometryVertex]++;
+            }
+
             foreach (int geometryVertex in affectedGeometryVertices)
             {
                 mergeQueue.GetNeighbors(geometryVertex, neighborGeometryVertices);

@@ -67,7 +67,10 @@ namespace Meshia.MeshSimplification
             NativeArray<uint> vertexBlendIndices, NativeArray<float> vertexBlendWeights,
             NativeBitArray preserveBorderEdgesBoneIndices)
         {
-            if (vertexCount == 0 || preserveBorderEdgesBoneIndices.Length == 0) return false;
+            if (vertexCount == 0 || preserveBorderEdgesBoneIndices.Length == 0)
+            {
+                return false;
+            }
 
             var bonesPerVertex = vertexBlendIndices.Length / vertexCount;
             var start = vertexIndex * bonesPerVertex;
@@ -75,7 +78,10 @@ namespace Meshia.MeshSimplification
             // Match the stored bone IDs, including zero-weight slots.
             for (var i = start; i < end; i++)
             {
-                if (vertexBlendWeights[i] > 0f && preserveBorderEdgesBoneIndices.IsSet((int)vertexBlendIndices[i])) return true;
+                if (vertexBlendWeights[i] > 0f && preserveBorderEdgesBoneIndices.IsSet((int)vertexBlendIndices[i]))
+                {
+                    return true;
+                }
             }
             return false;
         }
@@ -88,7 +94,7 @@ namespace Meshia.MeshSimplification
         /// <param name="options">The options for this mesh simplification.</param>
         /// <param name="destination">The destination to write simplified mesh.</param>
         /// <remarks>To process multiple meshes at once, use <see cref="SimplifyBatch(IReadOnlyList{ValueTuple{Mesh, MeshSimplificationTarget, MeshSimplifierOptions, Mesh}})"/> instead.</remarks>
-        public static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, Mesh destination) 
+        public static void Simplify(Mesh mesh, MeshSimplificationTarget target, MeshSimplifierOptions options, Mesh destination)
             => Simplify(mesh, target, options, null, destination);
         /// <summary>
         /// Simplifies the given <paramref name="mesh"/> and writes the result to <paramref name="destination"/>.
@@ -146,7 +152,7 @@ namespace Meshia.MeshSimplification
             }
             simplifiedBlendShapes.Dispose();
         }
-        public static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, Mesh Destination)> parameters) 
+        public static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, Mesh Destination)> parameters)
             => SimplifyBatch(parameters.Select<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, Mesh Destination), (Mesh, MeshSimplificationTarget, MeshSimplifierOptions, BitArray?, Mesh)>(p => (p.Mesh, p.Target, p.Options, null, p.Destination)).ToList());
 
         public static void SimplifyBatch(IReadOnlyList<(Mesh Mesh, MeshSimplificationTarget Target, MeshSimplifierOptions Options, BitArray? PreserveBorderEdgesBoneIndices, Mesh Destination)> parameters)
@@ -256,7 +262,7 @@ namespace Meshia.MeshSimplification
             var meshSimplifier = new MeshSimplifier(allocator);
 
             NativeBitArray nativePreserveBorderEdgesBoneIndices = new(preserveBorderEdgesBoneIndices?.Length ?? 0, allocator, NativeArrayOptions.UninitializedMemory);
-            if(preserveBorderEdgesBoneIndices is not null)
+            if (preserveBorderEdgesBoneIndices is not null)
             {
                 for (int i = 0; i < preserveBorderEdgesBoneIndices.Length; i++)
                 {
@@ -309,7 +315,7 @@ namespace Meshia.MeshSimplification
 
 
         private static Mesh.MeshDataArray AcquireReadOnlyMeshData(Mesh mesh, bool useMeshUtility)
-        { 
+        {
             if (useMeshUtility)
             {
 #if UNITY_EDITOR
@@ -460,14 +466,14 @@ namespace Meshia.MeshSimplification
             preserveBorderEdgesBoneIndices.Dispose(jobHandle);
             return jobHandle;
         }
-        
+
         /// <summary>
-         /// Creates and schedules a job that will load mesh data from the <paramref name="meshData"/> into this <see cref="MeshSimplifier"/>.
-         /// </summary>
-         /// <param name="meshData">The mesh data to load.</param>
-         /// <param name="options">The options for this mesh simplification.</param>
-         /// <param name="dependency">The handle of a job which the new job will depend upon.</param>
-         /// <returns>The handle of a new job that will load mesh data from the <paramref name="meshData"/> into this <see cref="MeshSimplifier"/>.</returns>
+        /// Creates and schedules a job that will load mesh data from the <paramref name="meshData"/> into this <see cref="MeshSimplifier"/>.
+        /// </summary>
+        /// <param name="meshData">The mesh data to load.</param>
+        /// <param name="options">The options for this mesh simplification.</param>
+        /// <param name="dependency">The handle of a job which the new job will depend upon.</param>
+        /// <returns>The handle of a new job that will load mesh data from the <paramref name="meshData"/> into this <see cref="MeshSimplifier"/>.</returns>
         public JobHandle ScheduleLoadMeshData(Mesh.MeshData meshData, MeshSimplifierOptions options, NativeBitArray preserveBorderEdgesBoneIndices, JobHandle dependency = default)
         {
             Options = options;
@@ -1058,7 +1064,7 @@ namespace Meshia.MeshSimplification
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 Edges = edges.AsDeferredJobArray(),
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
-                
+
                 PreserveBorderEdges = Options.PreserveBorderEdges,
                 BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),

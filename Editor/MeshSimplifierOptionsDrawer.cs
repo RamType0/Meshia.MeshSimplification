@@ -39,7 +39,7 @@ namespace Meshia.MeshSimplification.Editor
                 property.serializedObject.ApplyModifiedProperties();
             };
 
-            
+
 
 
             return root;
