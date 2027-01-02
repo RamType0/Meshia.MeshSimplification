@@ -53,6 +53,20 @@ namespace Meshia.MeshSimplification
         };
 
 
+        public static ErrorQuadric operator *(ErrorQuadric quadric, float weight) => new()
+        {
+            m0 = quadric.m0 * weight,
+            m1 = quadric.m1 * weight,
+            m2 = quadric.m2 * weight,
+            m3 = quadric.m3 * weight,
+            m4 = quadric.m4 * weight,
+            m5 = quadric.m5 * weight,
+            m6 = quadric.m6 * weight,
+            m7 = quadric.m7 * weight,
+            m8 = quadric.m8 * weight,
+            m9 = quadric.m9 * weight,
+        };
+
         public readonly float SolveOptimalPosition(float3 positionX, float3 positionY, out float3 position)
         {
             var determinant = Determinant1();

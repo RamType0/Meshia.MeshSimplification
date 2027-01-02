@@ -125,12 +125,14 @@ var error = MeshSurfaceErrorMeasurer.Measure(originalMesh, simplifiedMesh);
 
 静的メソッドはBurstジョブの完了を待ってから返ります。他のジョブとつなぐなら `ScheduleMeasure` に依存ハンドルを渡し、完了までメッシュデータと結果領域を保持します。どちらかのメッシュに有効な三角形の表面がなければ、ジョブの結果は `IsValid == false` になります。
 
-### Experimental UV and vertex color quadrics
+### UV and vertex color quadrics
 
 Set `MeshSimplifierOptions.UV0QuadricWeight` through `UV7QuadricWeight` and
 `ColorQuadricWeight` independently. A positive weight includes that channel in
-collapse placement and cost. All weights default to zero, preserving the
-existing interpolation. Weights apply per stored
+collapse placement and cost. All weights default to zero, disabling their contribution to placement and cost.
+UVs and colors are always reconstructed from the original face predictions,
+including at zero weight; the legacy interpolation switch only affects other
+attributes. This requires attribute quadric storage even at zero weight. Weights apply per stored
 component (including color alpha), in squared geometry units per squared
 attribute unit. All present UV channels keep their original dimensions.
 Large weights can prioritize attribute fidelity over shape.

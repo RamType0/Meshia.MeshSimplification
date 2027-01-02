@@ -353,7 +353,7 @@ namespace Meshia.MeshSimplification
 
             var combinedQuadric = Factory.VertexErrorQuadrics[survivingGeometryVertex] +
                 Factory.VertexErrorQuadrics[absorbedGeometryVertex];
-            if (Factory.AppearanceComponentCount != 0)
+            if (Factory.HasAppearanceCosts)
             {
                 combinedQuadric = AddSurvivingAppearanceError(combinedQuadric,
                     survivingGeometryVertex, absorbedGeometryVertex, appearanceScratch);

@@ -36,35 +36,35 @@ namespace Meshia.MeshSimplification
         [Min(0)]
         public float BoneWeightDifferenceCost;
         /// <summary>
-        /// If you find that the texture is distorted, try toggling this option.
+        /// Use barycentric interpolation for directions and blend shape deltas where available; UVs and colors always use appearance fitting.
         /// </summary>
-        [Tooltip("If you find that the texture is distorted, try toggling this option.")]
+        [Tooltip("Use barycentric interpolation for directions and blend shape deltas where available; UVs and colors always use appearance fitting.")]
         public bool UseBarycentricCoordinateInterpolation;
-        /// <summary>Squared UV0 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV0 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV0QuadricWeight;
-        /// <summary>Squared UV1 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV1 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV1QuadricWeight;
-        /// <summary>Squared UV2 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV2 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV2QuadricWeight;
-        /// <summary>Squared UV3 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV3 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV3QuadricWeight;
-        /// <summary>Squared UV4 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV4 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV4QuadricWeight;
-        /// <summary>Squared UV5 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV5 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV5QuadricWeight;
-        /// <summary>Squared UV6 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV6 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV6QuadricWeight;
-        /// <summary>Squared UV7 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV7 error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float UV7QuadricWeight;
-        /// <summary>Squared vertex color error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared vertex color error multiplier per component, in geometry cost units. Zero disables the cost, not attribute reconstruction.</summary>
         [Min(0)]
         public float ColorQuadricWeight;
         /// <summary>Scale UV, vertex color, and bone weight costs by the squared input mesh diagonal.</summary>

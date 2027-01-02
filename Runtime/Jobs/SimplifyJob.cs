@@ -45,6 +45,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeArray<AppearanceQuadric> AppearanceQuadrics;
         public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
         public FixedList64Bytes<int> AppearanceDimensions;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeParallelMultiHashMap<int, int> VertexMergeOpponentVertices;
@@ -73,6 +74,8 @@ namespace Meshia.MeshSimplification
             VertexErrorQuadrics = VertexErrorQuadrics,
             AppearanceQuadrics = AppearanceQuadrics,
             AppearanceComponentCount = AppearanceComponentCount,
+            AppearanceCostWeights = AppearanceCostWeights,
+            AppearanceCostMultiplier = Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
@@ -620,16 +623,6 @@ namespace Meshia.MeshSimplification
         {
             MergeDirectionVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
             MergeDirectionVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
-
-            MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord1Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord2Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord3Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord4Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord5Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
         }
 
         void MergeTriangleAttributes(int3 triangle, int vertexA, float3 barycentricCoordinate)
@@ -637,15 +630,6 @@ namespace Meshia.MeshSimplification
             MergeDirectionVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
             MergeDirectionVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
 
-            MergeVectorVertexAttribute(VertexColorBuffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord0Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord1Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord2Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord3Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord4Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord5Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord6Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord7Buffer, triangle, vertexA, barycentricCoordinate);
             MergeBlendShapes(triangle, vertexA, barycentricCoordinate);
         }
 
@@ -685,20 +669,6 @@ namespace Meshia.MeshSimplification
             return new(x, y, z);
         }
 
-        static void MergeVectorVertexAttribute(Span<float4> vertexAttributeData, int vertexA, int vertexB, float lerpFactor)
-        {
-            if (!vertexAttributeData.IsEmpty)
-            {
-                vertexAttributeData[vertexA] = math.lerp(vertexAttributeData[vertexA], vertexAttributeData[vertexB], lerpFactor);
-            }
-        }
-        static void MergeVectorVertexAttribute(Span<float4> vertexAttributeData, int3 triangle, int destinationVertex, float3 barycentricCoordinate)
-        {
-            if (!vertexAttributeData.IsEmpty)
-            {
-                vertexAttributeData[destinationVertex] = vertexAttributeData[triangle.x] * barycentricCoordinate.x + vertexAttributeData[triangle.y] * barycentricCoordinate.y + vertexAttributeData[triangle.z] * barycentricCoordinate.z;
-            }
-        }
         static void MergeDirectionVertexAttribute(Span<float4> vertexAttributeData, int vertexA, int vertexB, float lerpFactor)
         {
             if (!vertexAttributeData.IsEmpty)

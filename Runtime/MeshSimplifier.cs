@@ -43,6 +43,7 @@ namespace Meshia.MeshSimplification
         NativeReference<InputMeshCostScale> InputCostScale;
         FixedList64Bytes<int> AppearanceDimensions;
         int AppearanceComponentCount;
+        FixedList512Bytes<float> AppearanceCostWeights;
 
         NativeList<int> VertexVersions;
 
@@ -433,6 +434,7 @@ namespace Meshia.MeshSimplification
             InputCostScale = new(allocator);
             AppearanceDimensions = default;
             AppearanceComponentCount = 0;
+            AppearanceCostWeights = default;
 
 
             VertexVersions = new(allocator);
@@ -581,6 +583,7 @@ namespace Meshia.MeshSimplification
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
                 AppearanceQuadrics = AppearanceQuadrics.AsDeferredJobArray(),
                 AppearanceComponentCount = AppearanceComponentCount,
+                AppearanceCostWeights = AppearanceCostWeights,
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 VertexMerges = VertexMerges,
                 InputCostScale = InputCostScale,
@@ -690,6 +693,7 @@ namespace Meshia.MeshSimplification
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
                 AppearanceQuadrics = AppearanceQuadrics.AsDeferredJobArray(),
                 AppearanceComponentCount = AppearanceComponentCount,
+                AppearanceCostWeights = AppearanceCostWeights,
                 AppearanceDimensions = AppearanceDimensions,
                 VertexMergeOpponentVertices = VertexMergeOpponentVertices,
                 DiscardedTriangle = TriangleIsDiscardedBits,
@@ -1090,15 +1094,20 @@ namespace Meshia.MeshSimplification
             channelWeights.Add(Options.UV7QuadricWeight);
             AppearanceDimensions = default;
             AppearanceComponentCount = 0;
+            AppearanceCostWeights = default;
             for (int channel = 0; channel < channelWeights.Length; channel++)
             {
                 var attribute = channel == 0 ? VertexAttribute.Color : (VertexAttribute)((int)VertexAttribute.TexCoord0 + channel - 1);
                 float weight = channelWeights[channel];
-                int dimension = weight > 0f && math.isfinite(weight) && meshData.HasVertexAttribute(attribute)
+                int dimension = meshData.HasVertexAttribute(attribute)
                     ? meshData.GetVertexAttributeDimension(attribute)
                     : 0;
                 AppearanceDimensions.Add(dimension);
                 AppearanceComponentCount += dimension;
+                for (int component = 0; component < dimension; component++)
+                {
+                    AppearanceCostWeights.Add(weight > 0f && math.isfinite(weight) ? weight : 0f);
+                }
             }
 
             var resize = new ResizeAppearanceQuadricsJob
@@ -1119,9 +1128,6 @@ namespace Meshia.MeshSimplification
                 Quadrics = AppearanceQuadrics.AsDeferredJobArray(),
                 Dimensions = AppearanceDimensions,
                 ComponentCount = AppearanceComponentCount,
-                ChannelWeights = channelWeights,
-                InputCostScale = InputCostScale,
-                ScaleAttributeCostsByMeshBounds = Options.ScaleAttributeCostsByMeshBounds,
                 Color = VertexColorBuffer.AsDeferredJobArray(),
                 UV0 = VertexTexCoord0Buffer.AsDeferredJobArray(),
                 UV1 = VertexTexCoord1Buffer.AsDeferredJobArray(),
@@ -1158,6 +1164,7 @@ namespace Meshia.MeshSimplification
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 AppearanceQuadrics = AppearanceQuadrics.AsDeferredJobArray(),
                 AppearanceComponentCount = AppearanceComponentCount,
+                AppearanceCostWeights = AppearanceCostWeights,
                 Edges = edges.AsDeferredJobArray(),
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
 

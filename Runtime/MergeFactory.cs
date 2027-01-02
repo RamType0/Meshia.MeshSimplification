@@ -14,6 +14,23 @@ namespace Meshia.MeshSimplification
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         public NativeArray<AppearanceQuadric> AppearanceQuadrics;
         public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
+        public float AppearanceCostMultiplier;
+
+        internal readonly bool HasAppearanceCosts
+        {
+            get
+            {
+                for (int component = 0; component < AppearanceComponentCount; component++)
+                {
+                    if (AppearanceCostWeights[component] > 0f)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
@@ -69,12 +86,17 @@ namespace Meshia.MeshSimplification
         {
             for (int component = 0; component < AppearanceComponentCount; component++)
             {
+                float weight = AppearanceCostWeights[component] * AppearanceCostMultiplier;
+                if (!(weight > 0f) || !math.isfinite(weight))
+                {
+                    continue;
+                }
                 var combined = AppearanceQuadrics[first * AppearanceComponentCount + component];
                 if (second >= 0)
                 {
                     combined += AppearanceQuadrics[second * AppearanceComponentCount + component];
                 }
-                quadric += combined.PositionError;
+                quadric += combined.PositionError * weight;
             }
             return quadric;
         }

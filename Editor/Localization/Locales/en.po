@@ -26,9 +26,7 @@ msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateI
 msgstr "Use Barycentric Coordinate Interpolation"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.tooltip"
-msgstr ""
-"Use Barycentric Coordinate Interpolation instead of linear interpolation for interpolating UVs, etc.\n"
-"If you find that the texture is distorted, try toggling this option."
+msgstr "Use barycentric interpolation for normals, tangents and blend shape deltas. UVs and colors always use appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.MinNormalDot.label"
 msgstr "Tolerance for Normal Angle (by cosθ)"
@@ -45,55 +43,55 @@ msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV0QuadricWeight.label"
 msgstr "UV0 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV0QuadricWeight.tooltip"
-msgstr "Weight per UV0 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV0 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV1QuadricWeight.label"
 msgstr "UV1 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV1QuadricWeight.tooltip"
-msgstr "Weight per UV1 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV1 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV2QuadricWeight.label"
 msgstr "UV2 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV2QuadricWeight.tooltip"
-msgstr "Weight per UV2 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV2 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV3QuadricWeight.label"
 msgstr "UV3 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV3QuadricWeight.tooltip"
-msgstr "Weight per UV3 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV3 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV4QuadricWeight.label"
 msgstr "UV4 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV4QuadricWeight.tooltip"
-msgstr "Weight per UV4 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV4 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV5QuadricWeight.label"
 msgstr "UV5 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV5QuadricWeight.tooltip"
-msgstr "Weight per UV5 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV5 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV6QuadricWeight.label"
 msgstr "UV6 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV6QuadricWeight.tooltip"
-msgstr "Weight per UV6 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV6 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV7QuadricWeight.label"
 msgstr "UV7 Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV7QuadricWeight.tooltip"
-msgstr "Weight per UV7 component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per UV7 component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.label"
 msgstr "Color Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.tooltip"
-msgstr "Weight per vertex color component in the collapse cost. Zero keeps the existing interpolation."
+msgstr "Weight per vertex color component in the collapse cost. Zero disables the cost, not appearance fitting."
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ScaleAttributeCostsByMeshBounds.label"
 msgstr "Scale Attribute Costs by Mesh Bounds"

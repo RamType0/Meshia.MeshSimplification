@@ -14,6 +14,7 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<AppearanceQuadric> AppearanceQuadrics;
         public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
         [ReadOnly]
         public NativeBitArray VertexIsBorderEdgeBits;
         [ReadOnly]
@@ -39,6 +40,8 @@ namespace Meshia.MeshSimplification
                 VertexErrorQuadrics = VertexErrorQuadrics,
                 AppearanceQuadrics = AppearanceQuadrics,
                 AppearanceComponentCount = AppearanceComponentCount,
+                AppearanceCostWeights = AppearanceCostWeights,
+                AppearanceCostMultiplier = ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 PreserveBorderEdges = PreserveBorderEdges,
                 PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,

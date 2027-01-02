@@ -26,7 +26,7 @@ msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateI
 msgstr "重心座標系補間を使用する"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UseBarycentricCoordinateInterpolation.tooltip"
-msgstr "UVなどの補間において、線形補間の代わりに重心座標系補間を用います。UVの歪みが目立つ場合、このオプションを切り替えてみてください。"
+msgstr "法線・タンジェントや BlendShape の補間に重心座標を使います。UVと頂点カラーは常に属性Quadricで復元します。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.MinNormalDot.label"
 msgstr "法線角度の許容誤差(cosθ)"
@@ -43,55 +43,55 @@ msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV0QuadricWeight.label"
 msgstr "UV0 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV0QuadricWeight.tooltip"
-msgstr "縮約コストでの UV0 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV0 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV1QuadricWeight.label"
 msgstr "UV1 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV1QuadricWeight.tooltip"
-msgstr "縮約コストでの UV1 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV1 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV2QuadricWeight.label"
 msgstr "UV2 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV2QuadricWeight.tooltip"
-msgstr "縮約コストでの UV2 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV2 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV3QuadricWeight.label"
 msgstr "UV3 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV3QuadricWeight.tooltip"
-msgstr "縮約コストでの UV3 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV3 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV4QuadricWeight.label"
 msgstr "UV4 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV4QuadricWeight.tooltip"
-msgstr "縮約コストでの UV4 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV4 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV5QuadricWeight.label"
 msgstr "UV5 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV5QuadricWeight.tooltip"
-msgstr "縮約コストでの UV5 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV5 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV6QuadricWeight.label"
 msgstr "UV6 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV6QuadricWeight.tooltip"
-msgstr "縮約コストでの UV6 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV6 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV7QuadricWeight.label"
 msgstr "UV7 の Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UV7QuadricWeight.tooltip"
-msgstr "縮約コストでの UV7 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの UV7 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.label"
 msgstr "頂点カラーの Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.tooltip"
-msgstr "縮約コストでの頂点カラー 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+msgstr "縮約コストでの頂点カラー 1 成分あたりの重みです。0 の場合はコストに含めませんが、属性の復元は同じです。"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ScaleAttributeCostsByMeshBounds.label"
 msgstr "属性コストをメッシュサイズで補正"

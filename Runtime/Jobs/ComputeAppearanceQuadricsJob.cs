@@ -34,13 +34,9 @@ namespace Meshia.MeshSimplification
         public NativeArray<AppearanceQuadric> Quadrics;
         public FixedList64Bytes<int> Dimensions;
         public int ComponentCount;
-        [ReadOnly] public NativeReference<InputMeshCostScale> InputCostScale;
-        public bool ScaleAttributeCostsByMeshBounds;
-        public FixedList64Bytes<float> ChannelWeights;
 
         public void Execute(int vertex)
         {
-            float weightMultiplier = ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f;
             // Each iteration owns one disjoint slice of the output.
             unsafe
             {
@@ -87,7 +83,7 @@ namespace Meshia.MeshSimplification
                             {
                                 sums[offset] += new AppearanceQuadric
                                 {
-                                    Weight = ChannelWeights[channel] * weightMultiplier,
+                                    Weight = 1f,
                                     MeanPrediction = prediction,
                                 };
                             }

@@ -50,15 +50,41 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(baseline, Is.EqualTo(float3.zero));
 
             factory.AppearanceComponentCount = 1;
+            factory.AppearanceCostWeights = new FixedList512Bytes<float> { 0f };
+            factory.AppearanceCostMultiplier = 1f;
+            Assert.That(factory.TryComputeSingleMerge(edge, out var zeroWeightPosition, out var zeroWeightCost), Is.True);
+            Assert.That(zeroWeightPosition, Is.EqualTo(baseline));
+            Assert.That(zeroWeightCost, Is.Zero);
+            Assert.That((appearance[0] + appearance[1]).Predict(zeroWeightPosition), Is.EqualTo(-.5f));
+            factory.AppearanceCostWeights = new FixedList512Bytes<float> { 1f };
             Assert.That(factory.TryComputeSingleMerge(edge, out var optimized, out var cost), Is.True);
             Assert.That(optimized.x, Is.EqualTo(.5f).Within(1e-6f));
             Assert.That(cost, Is.EqualTo(.5f).Within(1e-6f));
             Assert.That((appearance[0] + appearance[1]).Predict(optimized), Is.EqualTo(-.25f).Within(1e-6f));
         }
 
-        [TestCase(false, 1f)]
-        [TestCase(true, 4f)]
-        public void AppearanceJobUsesTheWeightOfEachEnabledUvChannel(bool scaleByBounds, float expectedMultiplier)
+        [TestCase(0f, 0f)]
+        [TestCase(0.25f, 1f)]
+        [TestCase(1f, 4f)]
+        public void CostWeightDoesNotChangeAttributePrediction(float weight, float expectedCost)
+        {
+            var first = Sample(1f, float4.zero);
+            var second = Sample(1f, new float4(0f, 0f, 0f, 2f));
+            using var appearance = new NativeArray<AppearanceQuadric>(new[] { first, second }, Allocator.Temp);
+            var factory = new MergeFactory
+            {
+                AppearanceQuadrics = appearance,
+                AppearanceComponentCount = 1,
+                AppearanceCostWeights = new FixedList512Bytes<float> { weight },
+                AppearanceCostMultiplier = 2f,
+            };
+            var error = factory.AddAppearanceError(default, 0, 1);
+            Assert.That(error.ComputeError(float3.zero), Is.EqualTo(expectedCost));
+            Assert.That((first + second).Predict(float3.zero), Is.EqualTo(1f));
+        }
+
+        [Test]
+        public void AppearanceJobFitsEveryPresentUvComponentIndependently()
         {
             using var positions = new NativeArray<float3>(new[]
             {
@@ -70,10 +96,7 @@ namespace Meshia.MeshSimplification.Tests
             using var uv0 = new NativeArray<float4>(new[] { new float4(1f), new float4(1f), new float4(1f) }, Allocator.Temp);
             using var uv7 = new NativeArray<float4>(new[] { new float4(7f), new float4(7f), new float4(7f) }, Allocator.Temp);
             using var quadrics = new NativeArray<AppearanceQuadric>(3, Allocator.Temp);
-            using var inputCostScale = new NativeReference<InputMeshCostScale>(
-                new InputMeshCostScale { DiagonalSquared = 4f, TriangleCount = 1 }, Allocator.Temp);
             var dimensions = new FixedList64Bytes<int> { 0, 1, 0, 0, 0, 0, 0, 0, 2 };
-            var weights = new FixedList64Bytes<float> { 0f, .25f, 0f, 0f, 0f, 0f, 0f, 0f, .75f };
             new ComputeAppearanceQuadricsJob
             {
                 Positions = positions,
@@ -84,16 +107,13 @@ namespace Meshia.MeshSimplification.Tests
                 Quadrics = quadrics,
                 Dimensions = dimensions,
                 ComponentCount = 3,
-                ChannelWeights = weights,
-                InputCostScale = inputCostScale,
-                ScaleAttributeCostsByMeshBounds = scaleByBounds,
             }.Execute(0);
 
-            Assert.That(quadrics[0].Weight, Is.EqualTo(.25f * expectedMultiplier));
+            Assert.That(quadrics[0].Weight, Is.EqualTo(1f));
             Assert.That(quadrics[0].Predict(float3.zero), Is.EqualTo(1f));
             for (int component = 1; component < 3; component++)
             {
-                Assert.That(quadrics[component].Weight, Is.EqualTo(.75f * expectedMultiplier));
+                Assert.That(quadrics[component].Weight, Is.EqualTo(1f));
                 Assert.That(quadrics[component].Predict(float3.zero), Is.EqualTo(7f));
             }
         }
@@ -192,6 +212,8 @@ namespace Meshia.MeshSimplification.Tests
                     VertexErrorQuadrics = geometryQuadrics,
                     AppearanceQuadrics = appearanceQuadrics,
                     AppearanceComponentCount = 1,
+                    AppearanceCostWeights = new FixedList512Bytes<float> { 1f },
+                    AppearanceCostMultiplier = 1f,
                 },
             };
 

@@ -376,7 +376,7 @@ namespace Meshia.MeshSimplification.Tests
                 }
 
                 Assert.That(seamUvs.Count, Is.EqualTo(2));
-                float expectedX = useBarycentric || uvWeight > 0f ? shared.x : Mathf.Clamp(shared.x, 0f, 2f);
+                float expectedX = shared.x;
                 float minX = Mathf.Min(seamUvs[0].x, seamUvs[1].x);
                 Assert.That(minX, Is.EqualTo(expectedX).Within(1e-5f));
                 Assert.That(Mathf.Abs(seamUvs[0].x - seamUvs[1].x), Is.EqualTo(4f).Within(1e-5f));
