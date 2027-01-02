@@ -132,6 +132,77 @@ namespace Meshia.MeshSimplification.Tests
                 Is.EqualTo(2.5f));
         }
 
+        [Test]
+        public void SharedCollapseFitsSurvivingUnmatchedWedgesAtBothEndpoints()
+        {
+            using var parents = new NativeList<int>(Allocator.Temp);
+            foreach (int parent in new[] { 0, 1, 0, 1, 4, 5, 6, 7, 0, 1 })
+            {
+                parents.Add(parent);
+            }
+            using var triangles = new NativeArray<int3>(new[]
+            {
+                new int3(0, 1, 4), new int3(9, 8, 7), // Disappearing faces; the second pair has no surviving references.
+                new int3(1, 5, 6), // Only the incoming wedge keeps the first pair alive.
+                new int3(2, 6, 5), new int3(3, 5, 7), new int3(3, 7, 6),
+            }, Allocator.Temp);
+            using var geometryFaces = new NativeParallelMultiHashMap<int, int>(triangles.Length * 3, Allocator.Temp);
+            using var wedgeFaces = new NativeParallelMultiHashMap<int, int>(triangles.Length * 3, Allocator.Temp);
+            for (int face = 0; face < triangles.Length; face++)
+            {
+                for (int corner = 0; corner < 3; corner++)
+                {
+                    int wedge = triangles[face][corner];
+                    geometryFaces.Add(parents[wedge], face);
+                    wedgeFaces.Add(wedge, face);
+                }
+            }
+
+            using var positions = new NativeArray<float3>(parents.Length, Allocator.Temp);
+            using var locks = new NativeBitArray(parents.Length, Allocator.Temp);
+            using var versions = new NativeList<int>(parents.Length, Allocator.Temp);
+            versions.Resize(parents.Length, NativeArrayOptions.ClearMemory);
+            using var merges = new NativeMinPriorityQueue<VertexMerge>(Allocator.Temp);
+            using var seenWedges = new NativeHashSet<int>(8, Allocator.Temp);
+            var xPenalty = new ErrorQuadric(new float4(1f, 0f, 0f, 0f), 1f);
+            var geometry = new ErrorQuadric[parents.Length];
+            geometry[0] = xPenalty + new ErrorQuadric(new float4(0f, 1f, 0f, 0f), 1f) +
+                new ErrorQuadric(new float4(0f, 0f, 1f, 0f), 1f);
+            using var geometryQuadrics = new NativeArray<ErrorQuadric>(geometry, Allocator.Temp);
+            var appearance = new AppearanceQuadric[parents.Length];
+            appearance[0] = Sample(2f, float4.zero);
+            appearance[1] = Sample(2f, new float4(1f, 0f, 0f, 0f));
+            appearance[2] = new AppearanceQuadric { Weight = 1f, PositionError = new ErrorQuadric(new float4(1f, 0f, 0f, -3f), 1f) };
+            appearance[3] = new AppearanceQuadric { Weight = 1f, PositionError = new ErrorQuadric(new float4(1f, 0f, 0f, -5f), 1f) };
+            appearance[8] = Sample(2f, float4.zero);
+            appearance[9] = Sample(2f, new float4(1f, 0f, 0f, -100f));
+            using var appearanceQuadrics = new NativeArray<AppearanceQuadric>(appearance, Allocator.Temp);
+            var queue = new GeometryMergeQueue
+            {
+                Triangles = triangles,
+                VertexContainingTriangles = wedgeFaces,
+                GeometryParents = parents,
+                GeometryVersions = versions,
+                GeometryLocked = locks,
+                GeometryFaces = geometryFaces,
+                VertexMerges = merges,
+                Factory = new MergeFactory
+                {
+                    VertexPositionBuffer = positions,
+                    VertexErrorQuadrics = geometryQuadrics,
+                    AppearanceQuadrics = appearanceQuadrics,
+                    AppearanceComponentCount = 1,
+                },
+            };
+
+            queue.Enqueue(0, 1, seenWedges);
+
+            Assert.That(merges.TryDequeue(out var merge), Is.True);
+            // Geometry + matched pair + two unmatched wedges: x² + x² + (x - 3)² + (x - 5)².
+            Assert.That(merge.Position, Is.EqualTo(new float3(2f, 0f, 0f)));
+            Assert.That(merge.Cost, Is.EqualTo(18f));
+        }
+
         static AppearanceQuadric Sample(float weight, float4 prediction) =>
             new AppearanceQuadric { Weight = weight, MeanPrediction = prediction };
 

@@ -64,12 +64,16 @@ namespace Meshia.MeshSimplification
             }
         }
 
+        /// <summary>Adds one output wedge’s cost. A negative second index means no incoming wedge.</summary>
         internal readonly ErrorQuadric AddAppearanceError(ErrorQuadric quadric, int first, int second)
         {
             for (int component = 0; component < AppearanceComponentCount; component++)
             {
-                var combined = AppearanceQuadrics[first * AppearanceComponentCount + component] +
-                    AppearanceQuadrics[second * AppearanceComponentCount + component];
+                var combined = AppearanceQuadrics[first * AppearanceComponentCount + component];
+                if (second >= 0)
+                {
+                    combined += AppearanceQuadrics[second * AppearanceComponentCount + component];
+                }
                 quadric += combined.PositionError;
             }
             return quadric;

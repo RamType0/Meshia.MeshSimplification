@@ -77,6 +77,7 @@ namespace Meshia.MeshSimplification
                 Factory = MergeFactory,
             };
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
+            var appearanceScratch = AppearanceComponentCount > 0 ? new NativeHashSet<int>(16, Allocator.Temp) : default;
             for (int vertex = 0; vertex < count; vertex++)
             {
                 if (GeometryParents[vertex] != vertex)
@@ -89,9 +90,13 @@ namespace Meshia.MeshSimplification
                 {
                     if (vertex < neighbor)
                     {
-                        queue.Enqueue(vertex, neighbor);
+                        queue.Enqueue(vertex, neighbor, appearanceScratch);
                     }
                 }
+            }
+            if (appearanceScratch.IsCreated)
+            {
+                appearanceScratch.Dispose();
             }
         }
 

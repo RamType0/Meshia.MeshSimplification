@@ -293,13 +293,50 @@ namespace Meshia.MeshSimplification
             return false;
         }
 
+        /// <summary>Adds the reduced attribute cost once per output wedge at either collapse endpoint.</summary>
+        internal readonly ErrorQuadric AddSurvivingAppearanceError(ErrorQuadric quadric,
+            int survivingGeometryVertex, int absorbedGeometryVertex, NativeHashSet<int> seenOutputWedges)
+        {
+            seenOutputWedges.Clear();
+            var pairs = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(),
+                GeometryFaces.AsReadOnly()).FindWedgeReplacements(survivingGeometryVertex, absorbedGeometryVertex);
+            quadric = AddEndpointAppearanceError(quadric, survivingGeometryVertex, absorbedGeometryVertex, in pairs, seenOutputWedges);
+            return AddEndpointAppearanceError(quadric, absorbedGeometryVertex, survivingGeometryVertex, in pairs, seenOutputWedges);
+        }
+
+        /// <summary>Maps surviving face corners to output wedges without changing the mesh.</summary>
+        readonly ErrorQuadric AddEndpointAppearanceError(ErrorQuadric quadric, int endpoint, int otherEndpoint,
+            in WedgeMatches pairs, NativeHashSet<int> seenOutputWedges)
+        {
+            foreach (int face in GeometryFaces.GetValuesForKey(endpoint))
+            {
+                var geometry = GetGeometryTriangle(face);
+                if (math.any(geometry == otherEndpoint))
+                {
+                    continue;
+                }
+
+                int wedge = Triangles[face][geometry.IndexOf(endpoint)];
+                int outputWedge = pairs.TryGetReplacement(wedge, out int replacement) ? replacement : wedge;
+                if (!seenOutputWedges.Add(outputWedge))
+                {
+                    continue;
+                }
+
+                FindWedgeReplacementRoles(outputWedge, in pairs, out _, out int incomingWedge);
+                quadric = Factory.AddAppearanceError(quadric, outputWedge, incomingWedge);
+            }
+            return quadric;
+        }
+
         /// <summary>
         /// Computes and enqueues a collapse candidate for endpoints found by <see cref="GetNeighbors"/>.
         /// Skips pairs with two locked endpoints and candidates with non-finite data.
         /// </summary>
         /// <param name="firstGeometryVertex">Shared geometry vertex that survives unless only the second is locked.</param>
         /// <param name="secondGeometryVertex">Other shared geometry vertex on the edge.</param>
-        public void Enqueue(int firstGeometryVertex, int secondGeometryVertex)
+        /// <param name="appearanceScratch">Reusable set, cleared when attribute costs are enabled.</param>
+        public void Enqueue(int firstGeometryVertex, int secondGeometryVertex, NativeHashSet<int> appearanceScratch)
         {
             if (GeometryLocked.IsSet(firstGeometryVertex) && GeometryLocked.IsSet(secondGeometryVertex))
             {
@@ -318,12 +355,8 @@ namespace Meshia.MeshSimplification
                 Factory.VertexErrorQuadrics[absorbedGeometryVertex];
             if (Factory.AppearanceComponentCount != 0)
             {
-                var pairs = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(),
-                    GeometryFaces.AsReadOnly()).FindWedgeReplacements(survivingGeometryVertex, absorbedGeometryVertex);
-                for (int i = 0; i < pairs.Count; i++)
-                {
-                    combinedQuadric = Factory.AddAppearanceError(combinedQuadric, pairs[i].y, pairs[i].x);
-                }
+                combinedQuadric = AddSurvivingAppearanceError(combinedQuadric,
+                    survivingGeometryVertex, absorbedGeometryVertex, appearanceScratch);
             }
             var collapsePosition = Factory.VertexPositionBuffer[survivingGeometryVertex];
             float quadricError = GeometryLocked.IsSet(survivingGeometryVertex)

@@ -138,10 +138,10 @@ Large weights can prioritize attribute fidelity over shape.
 The metric follows [Hoppe's appearance quadrics](https://hhoppe.com/proj/newqem/):
 the original faces predict attribute values at a candidate position, and the
 collapse fits those predictions by least squares. Matched seam wedges are
-fitted independently at their shared position. In the shared-geometry path,
-unmatched wedges are refitted after acceptance but do not contribute to
-candidate ranking. Locked geometry retains the existing boundary handling;
-the ranking uses the free-attribute minimum for matched pairs. These options
+fitted independently at their shared position. Surviving unmatched wedges
+contribute their own error to shared placement and candidate ranking, without
+sharing attribute values. Locked geometry retains the existing boundary handling;
+the ranking uses the free-attribute minimum at the locked position. These options
 do not guarantee UV orientation or a bound on texel displacement. Normals,
 tangents, bone weights, and blend shape interpolation are unchanged.
 
