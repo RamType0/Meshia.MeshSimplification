@@ -344,7 +344,8 @@ namespace Meshia.MeshSimplification.Tests
                 options.StitchSeamEdges = true;
                 options.UseBarycentricCoordinateInterpolation = useBarycentric;
                 options.BoneWeightDifferenceCost = 100f;
-                options.UVQuadricWeight = uvWeight;
+                options.UV0QuadricWeight = uvWeight;
+                options.UV7QuadricWeight = 2f * uvWeight;
                 options.ColorQuadricWeight = uvWeight;
                 var target = new MeshSimplificationTarget
                 {

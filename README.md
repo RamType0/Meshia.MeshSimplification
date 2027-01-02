@@ -127,9 +127,10 @@ var error = MeshSurfaceErrorMeasurer.Measure(originalMesh, simplifiedMesh);
 
 ### Experimental UV and vertex color quadrics
 
-Set `MeshSimplifierOptions.UVQuadricWeight` or `ColorQuadricWeight` to a positive
-value to include that attribute in collapse placement and cost. Both default
-to zero, preserving the existing interpolation. Weights apply per stored
+Set `MeshSimplifierOptions.UV0QuadricWeight` through `UV7QuadricWeight` and
+`ColorQuadricWeight` independently. A positive weight includes that channel in
+collapse placement and cost. All weights default to zero, preserving the
+existing interpolation. Weights apply per stored
 component (including color alpha), in squared geometry units per squared
 attribute unit. All present UV channels keep their original dimensions.
 Large weights can prioritize attribute fidelity over shape.

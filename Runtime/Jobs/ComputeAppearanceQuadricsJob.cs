@@ -34,8 +34,7 @@ namespace Meshia.MeshSimplification
         public NativeArray<AppearanceQuadric> Quadrics;
         public FixedList64Bytes<int> Dimensions;
         public int ComponentCount;
-        public float ColorWeight;
-        public float UVWeight;
+        public FixedList64Bytes<float> ChannelWeights;
 
         public void Execute(int vertex)
         {
@@ -85,7 +84,7 @@ namespace Meshia.MeshSimplification
                             {
                                 sums[offset] += new AppearanceQuadric
                                 {
-                                    Weight = channel == 0 ? ColorWeight : UVWeight,
+                                    Weight = ChannelWeights[channel],
                                     MeanPrediction = prediction,
                                 };
                             }

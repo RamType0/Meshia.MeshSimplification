@@ -56,6 +56,43 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That((appearance[0] + appearance[1]).Predict(optimized), Is.EqualTo(-.25f).Within(1e-6f));
         }
 
+        [Test]
+        public void AppearanceJobUsesTheWeightOfEachEnabledUvChannel()
+        {
+            using var positions = new NativeArray<float3>(new[]
+            {
+                float3.zero, new float3(1f, 0f, 0f), new float3(0f, 1f, 0f),
+            }, Allocator.Temp);
+            using var triangles = new NativeArray<int3>(new[] { new int3(0, 1, 2) }, Allocator.Temp);
+            using var vertexTriangles = new NativeParallelMultiHashMap<int, int>(1, Allocator.Temp);
+            vertexTriangles.Add(0, 0);
+            using var uv0 = new NativeArray<float4>(new[] { new float4(1f), new float4(1f), new float4(1f) }, Allocator.Temp);
+            using var uv7 = new NativeArray<float4>(new[] { new float4(7f), new float4(7f), new float4(7f) }, Allocator.Temp);
+            using var quadrics = new NativeArray<AppearanceQuadric>(3, Allocator.Temp);
+            var dimensions = new FixedList64Bytes<int> { 0, 1, 0, 0, 0, 0, 0, 0, 2 };
+            var weights = new FixedList64Bytes<float> { 0f, .25f, 0f, 0f, 0f, 0f, 0f, 0f, .75f };
+            new ComputeAppearanceQuadricsJob
+            {
+                Positions = positions,
+                Triangles = triangles,
+                VertexTriangles = vertexTriangles,
+                UV0 = uv0,
+                UV7 = uv7,
+                Quadrics = quadrics,
+                Dimensions = dimensions,
+                ComponentCount = 3,
+                ChannelWeights = weights,
+            }.Execute(0);
+
+            Assert.That(quadrics[0].Weight, Is.EqualTo(.25f));
+            Assert.That(quadrics[0].Predict(float3.zero), Is.EqualTo(1f));
+            for (int component = 1; component < 3; component++)
+            {
+                Assert.That(quadrics[component].Weight, Is.EqualTo(.75f));
+                Assert.That(quadrics[component].Predict(float3.zero), Is.EqualTo(7f));
+            }
+        }
+
         static AppearanceQuadric Sample(float weight, float4 prediction) =>
             new AppearanceQuadric { Weight = weight, MeanPrediction = prediction };
 

@@ -40,9 +40,30 @@ namespace Meshia.MeshSimplification
         /// </summary>
         [Tooltip("If you find that the texture is distorted, try toggling this option.")]
         public bool UseBarycentricCoordinateInterpolation;
-        /// <summary>Squared UV error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        /// <summary>Squared UV0 error multiplier per component, in geometry cost units. Zero disables it.</summary>
         [Min(0)]
-        public float UVQuadricWeight;
+        public float UV0QuadricWeight;
+        /// <summary>Squared UV1 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV1QuadricWeight;
+        /// <summary>Squared UV2 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV2QuadricWeight;
+        /// <summary>Squared UV3 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV3QuadricWeight;
+        /// <summary>Squared UV4 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV4QuadricWeight;
+        /// <summary>Squared UV5 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV5QuadricWeight;
+        /// <summary>Squared UV6 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV6QuadricWeight;
+        /// <summary>Squared UV7 error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UV7QuadricWeight;
         /// <summary>Squared vertex color error multiplier per component, in geometry cost units. Zero disables it.</summary>
         [Min(0)]
         public float ColorQuadricWeight;
@@ -59,13 +80,24 @@ namespace Meshia.MeshSimplification
                    StitchSeamEdges == other.StitchSeamEdges &&
                    BoneWeightDifferenceCost.Equals(other.BoneWeightDifferenceCost) &&
                    UseBarycentricCoordinateInterpolation == other.UseBarycentricCoordinateInterpolation &&
-                   MinNormalDot == other.MinNormalDot;
+                   UV0QuadricWeight.Equals(other.UV0QuadricWeight) &&
+                   UV1QuadricWeight.Equals(other.UV1QuadricWeight) &&
+                   UV2QuadricWeight.Equals(other.UV2QuadricWeight) &&
+                   UV3QuadricWeight.Equals(other.UV3QuadricWeight) &&
+                   UV4QuadricWeight.Equals(other.UV4QuadricWeight) &&
+                   UV5QuadricWeight.Equals(other.UV5QuadricWeight) &&
+                   UV6QuadricWeight.Equals(other.UV6QuadricWeight) &&
+                   UV7QuadricWeight.Equals(other.UV7QuadricWeight) &&
+                   ColorQuadricWeight.Equals(other.ColorQuadricWeight) &&
+                   MinNormalDot.Equals(other.MinNormalDot);
         }
 
         public readonly override int GetHashCode()
         {
             return HashCode.Combine(PreserveBorderEdges, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges,
-                UseBarycentricCoordinateInterpolation, UVQuadricWeight, ColorQuadricWeight);
+                UseBarycentricCoordinateInterpolation, ColorQuadricWeight,
+                HashCode.Combine(UV0QuadricWeight, UV1QuadricWeight, UV2QuadricWeight, UV3QuadricWeight,
+                    UV4QuadricWeight, UV5QuadricWeight, UV6QuadricWeight, UV7QuadricWeight));
         }
 
         public static bool operator ==(MeshSimplifierOptions left, MeshSimplifierOptions right)

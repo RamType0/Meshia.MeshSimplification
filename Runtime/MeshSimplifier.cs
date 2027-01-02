@@ -1062,14 +1062,22 @@ namespace Meshia.MeshSimplification
         }
         JobHandle ScheduleAppearanceQuadrics(Mesh.MeshData meshData, JobHandle dependency)
         {
-            float uvWeight = Options.UVQuadricWeight;
-            float colorWeight = Options.ColorQuadricWeight;
+            var channelWeights = new FixedList64Bytes<float>();
+            channelWeights.Add(Options.ColorQuadricWeight);
+            channelWeights.Add(Options.UV0QuadricWeight);
+            channelWeights.Add(Options.UV1QuadricWeight);
+            channelWeights.Add(Options.UV2QuadricWeight);
+            channelWeights.Add(Options.UV3QuadricWeight);
+            channelWeights.Add(Options.UV4QuadricWeight);
+            channelWeights.Add(Options.UV5QuadricWeight);
+            channelWeights.Add(Options.UV6QuadricWeight);
+            channelWeights.Add(Options.UV7QuadricWeight);
             AppearanceDimensions = default;
             AppearanceComponentCount = 0;
-            for (int channel = 0; channel < 9; channel++)
+            for (int channel = 0; channel < channelWeights.Length; channel++)
             {
                 var attribute = channel == 0 ? VertexAttribute.Color : (VertexAttribute)((int)VertexAttribute.TexCoord0 + channel - 1);
-                float weight = channel == 0 ? colorWeight : uvWeight;
+                float weight = channelWeights[channel];
                 int dimension = weight > 0f && math.isfinite(weight) && meshData.HasVertexAttribute(attribute)
                     ? meshData.GetVertexAttributeDimension(attribute)
                     : 0;
@@ -1095,8 +1103,7 @@ namespace Meshia.MeshSimplification
                 Quadrics = AppearanceQuadrics.AsDeferredJobArray(),
                 Dimensions = AppearanceDimensions,
                 ComponentCount = AppearanceComponentCount,
-                ColorWeight = colorWeight,
-                UVWeight = uvWeight,
+                ChannelWeights = channelWeights,
                 Color = VertexColorBuffer.AsDeferredJobArray(),
                 UV0 = VertexTexCoord0Buffer.AsDeferredJobArray(),
                 UV1 = VertexTexCoord1Buffer.AsDeferredJobArray(),
