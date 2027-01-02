@@ -5,6 +5,7 @@ using System.Formats.Tar;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using AngleSharp.Html.Parser;
 using CliWrap;
 using CliWrap.Buffered;
@@ -24,6 +25,11 @@ if (Path.Exists(site))
     throw new IOException($"Documentation output already exists: {site}");
 }
 
+var logs = Directory.CreateDirectory(Path.Combine(runnerTemp, "docfx-logs"));
+var missingReferenceDiagnostic = new Regex(
+    @"^warning: .+\.cs\(\d+,\d+\): error CS0246:",
+    RegexOptions.CultureInvariant);
+
 var staging = Directory.CreateDirectory(Path.Combine(runnerTemp, $"meshia-docs-{Guid.NewGuid():N}"));
 try
 {
@@ -33,11 +39,11 @@ try
         var source = staging.CreateSubdirectory(channel.Mount == "." ? "root" : channel.Mount);
         var archive = Path.Combine(source.FullName, "source.tar");
         var paths = new List<string> { ".docfx", "Runtime" };
-        // Older release tags may not contain the Editor API.
-        var editorApi = await Git(workspace, "ls-tree", "--name-only", channel.Commit, "Editor/EditorMeshSimplifier.cs").ExecuteBufferedAsync();
-        if (!string.IsNullOrWhiteSpace(editorApi.StandardOutput))
+        // Older release tags may not contain the Editor directory.
+        var editorDirectory = await Git(workspace, "ls-tree", "--name-only", channel.Commit, "Editor").ExecuteBufferedAsync();
+        if (!string.IsNullOrWhiteSpace(editorDirectory.StandardOutput))
         {
-            paths.Add(editorApi.StandardOutput.Trim());
+            paths.Add(editorDirectory.StandardOutput.Trim());
         }
 
         await Git(workspace, ["archive", "-o", archive, channel.Commit, .. paths]).ExecuteAsync();
@@ -49,12 +55,28 @@ try
             ConfigureVersionSelector(docs, manifest);
         }
 
+        var logName = channel.Mount == "." ? "root" : channel.Mount;
+        var logPath = Path.Combine(logs.FullName, $"{logName}.json");
+        var suppressedDiagnostics = 0;
+        void WriteDocfxLine(TextWriter writer, string line)
+        {
+            if (missingReferenceDiagnostic.IsMatch(line))
+            {
+                Interlocked.Increment(ref suppressedDiagnostics);
+                return;
+            }
+
+            writer.WriteLine(line);
+        }
+
+        // Unity compilation is checked separately. Keep the full DocFX log for troubleshooting.
         await Cli.Wrap(docfx)
             .WithWorkingDirectory(runnerTemp)
-            .WithArguments([Path.Combine(docs, "docfx.json")])
-            .WithStandardOutputPipe(PipeTarget.ToDelegate(Console.Out.WriteLine))
-            .WithStandardErrorPipe(PipeTarget.ToDelegate(Console.Error.WriteLine))
+            .WithArguments([Path.Combine(docs, "docfx.json"), "--log", logPath])
+            .WithStandardOutputPipe(PipeTarget.ToDelegate(line => WriteDocfxLine(Console.Out, line)))
+            .WithStandardErrorPipe(PipeTarget.ToDelegate(line => WriteDocfxLine(Console.Error, line)))
             .ExecuteAsync();
+        Console.WriteLine($"DocFX: hid {suppressedDiagnostics} CS0246 diagnostics (full log: {logPath})");
         var output = Path.Combine(docs, "_site");
         VerifySite(output);
         if (!isPullRequest && !File.ReadAllText(Path.Combine(output, "public", "main.js")).Contains(manifest, StringComparison.Ordinal))

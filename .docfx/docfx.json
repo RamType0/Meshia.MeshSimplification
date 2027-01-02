@@ -7,7 +7,7 @@
           "src": "../",
           "files": [
             "Runtime/**/*.cs",
-            "Editor/EditorMeshSimplifier.cs"
+            "Editor/**/*.cs"
           ],
           "exclude":[
             "Runtime/Tests/**/*.cs"
