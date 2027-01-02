@@ -37,21 +37,24 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           persist-credentials: false
 
-      - name: Resolve stable .NET SDK
+      - name: Validate SDK override
         env:
           SDK_OVERRIDE: ${{ inputs.dotnet-version }}
         run: |
-          version=$(python3 .github/scripts/build_docs.py sdk)
-          # Select this exact SDK, even if the runner already has a newer one.
-          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$version" > "$RUNNER_TEMP/global.json"
+          if [[ -n "$SDK_OVERRIDE" && ! "$SDK_OVERRIDE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected an exact stable .NET SDK version" >&2
+            exit 1
+          fi
 
       - uses: actions/setup-dotnet@v6
+        id: sdk
         with:
-          global-json-file: ${{ runner.temp }}/global.json
+          dotnet-version: ${{ inputs.dotnet-version || 'latest' }}
 
       - name: Install DocFX
         working-directory: ${{ runner.temp }}
         env:
+          SDK_VERSION: ${{ steps.sdk.outputs.dotnet-version }}
           DOCFX_OVERRIDE: ${{ inputs.docfx-version }}
         run: |
           args=()
@@ -62,6 +65,8 @@ jobs:
             fi
             args+=(--version "$DOCFX_OVERRIDE")
           fi
+          # Select the installed SDK even if the runner already has a newer one.
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$SDK_VERSION" > global.json
           dotnet --version
           dotnet tool install docfx --tool-path "$RUNNER_TEMP/docfx" "${args[@]}"
           "$RUNNER_TEMP/docfx/docfx" --version
@@ -78,7 +83,8 @@ jobs:
       - name: Build and verify documentation
         env:
           DOCFX: ${{ runner.temp }}/docfx/docfx
-        run: python3 .github/scripts/build_docs.py build
+        working-directory: ${{ runner.temp }}
+        run: dotnet run --file "$GITHUB_WORKSPACE/.github/scripts/BuildDocs.cs"
 
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request'
