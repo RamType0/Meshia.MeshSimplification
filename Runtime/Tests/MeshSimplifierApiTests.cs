@@ -9,6 +9,52 @@ namespace Meshia.MeshSimplification.Tests
 {
     public class MeshSimplifierApiTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SimplifyNormalizesOutputDirectionsAndPreservesTangentSign(bool useBarycentricInterpolation)
+        {
+            var source = new Mesh();
+            var destination = new Mesh();
+            try
+            {
+                source.vertices = new[]
+                {
+                    Vector3.zero, Vector3.right, new Vector3(1f, 1f, 0f), Vector3.up,
+                    new Vector3(0.5f, 0.5f, 0.1f),
+                };
+                source.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
+                source.normals = System.Array.ConvertAll(source.vertices, _ => Vector3.forward * 2f);
+                source.tangents = System.Array.ConvertAll(source.vertices, _ => new Vector4(3f, 0f, 0f, -1f));
+
+                var options = MeshSimplifierOptions.Default;
+                options.PreserveBorderEdges = true;
+                options.UseBarycentricCoordinateInterpolation = useBarycentricInterpolation;
+                var target = new MeshSimplificationTarget
+                {
+                    Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount,
+                    Value = 2,
+                };
+                MeshSimplifier.Simplify(source, target, options, destination);
+
+                Assert.That(destination.triangles.Length, Is.EqualTo(6));
+                Assert.That(destination.vertexCount, Is.LessThan(source.vertexCount));
+                var normals = destination.normals;
+                var tangents = destination.tangents;
+                Assert.That(normals.Length, Is.EqualTo(destination.vertexCount));
+                Assert.That(tangents.Length, Is.EqualTo(destination.vertexCount));
+                for (int vertex = 0; vertex < destination.vertexCount; vertex++)
+                {
+                    Assert.That(Vector3.Distance(normals[vertex], Vector3.forward), Is.LessThan(1e-5f));
+                    Assert.That(Vector4.Distance(tangents[vertex], new Vector4(1f, 0f, 0f, -1f)), Is.LessThan(1e-5f));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(destination);
+            }
+        }
+
         // Exercise all entry points and ensure the opt-in does not affect public calls.
         [TestCase("sync")]
         [TestCase("batch")]

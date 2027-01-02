@@ -577,8 +577,8 @@ namespace Meshia.MeshSimplification
         }
         void MergeEdgeVectorAttributes(int vertexA, int vertexB, float lerpFactor)
         {
-            MergeNormalVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
-            MergeNormalVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
+            MergeDirectionVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
+            MergeDirectionVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
 
             MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
             MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
@@ -593,8 +593,8 @@ namespace Meshia.MeshSimplification
 
         void MergeTriangleAttributes(int3 triangle, int vertexA, float3 barycentricCoordinate)
         {
-            MergeNormalVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
-            MergeNormalVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
+            MergeDirectionVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
+            MergeDirectionVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
 
             MergeVectorVertexAttribute(VertexColorBuffer, triangle, vertexA, barycentricCoordinate);
             MergeVectorVertexAttribute(VertexTexCoord0Buffer, triangle, vertexA, barycentricCoordinate);
@@ -658,18 +658,18 @@ namespace Meshia.MeshSimplification
                 vertexAttributeData[destinationVertex] = vertexAttributeData[triangle.x] * barycentricCoordinate.x + vertexAttributeData[triangle.y] * barycentricCoordinate.y + vertexAttributeData[triangle.z] * barycentricCoordinate.z;
             }
         }
-        static void MergeNormalVertexAttribute(Span<float4> vertexAttributeData, int vertexA, int vertexB, float lerpFactor)
+        static void MergeDirectionVertexAttribute(Span<float4> vertexAttributeData, int vertexA, int vertexB, float lerpFactor)
         {
             if (!vertexAttributeData.IsEmpty)
             {
-                vertexAttributeData[vertexA].xyz = math.normalizesafe(math.lerp(vertexAttributeData[vertexA].xyz, vertexAttributeData[vertexB].xyz, lerpFactor));
+                vertexAttributeData[vertexA].xyz = math.lerp(vertexAttributeData[vertexA].xyz, vertexAttributeData[vertexB].xyz, lerpFactor);
             }
         }
-        static void MergeNormalVertexAttribute(Span<float4> vertexAttributeData, int3 triangle, int destinationVertex, float3 barycentricCoordinate)
+        static void MergeDirectionVertexAttribute(Span<float4> vertexAttributeData, int3 triangle, int destinationVertex, float3 barycentricCoordinate)
         {
             if (!vertexAttributeData.IsEmpty)
             {
-                vertexAttributeData[destinationVertex].xyz = math.normalizesafe(vertexAttributeData[triangle.x].xyz * barycentricCoordinate.x + vertexAttributeData[triangle.y].xyz * barycentricCoordinate.y + vertexAttributeData[triangle.z].xyz * barycentricCoordinate.z);
+                vertexAttributeData[destinationVertex].xyz = vertexAttributeData[triangle.x].xyz * barycentricCoordinate.x + vertexAttributeData[triangle.y].xyz * barycentricCoordinate.y + vertexAttributeData[triangle.z].xyz * barycentricCoordinate.z;
             }
         }
 

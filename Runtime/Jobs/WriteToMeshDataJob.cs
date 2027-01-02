@@ -201,8 +201,9 @@ namespace Meshia.MeshSimplification
                     destinationVertexPositions[i] = VertexPositionBuffer[destinationToSourceVertexIndex[i]];
                 }
 
-                SetVertexAttributeData(DestinationMesh, VertexAttribute.Normal, VertexNormalBuffer, destinationToSourceVertexIndex);
-                SetVertexAttributeData(DestinationMesh, VertexAttribute.Tangent, VertexTangentBuffer, destinationToSourceVertexIndex);
+                // Normalize only the output copy so repeated simplification keeps the linear interpolation weights.
+                SetVertexAttributeData(DestinationMesh, VertexAttribute.Normal, VertexNormalBuffer, destinationToSourceVertexIndex, normalizeDirection: true);
+                SetVertexAttributeData(DestinationMesh, VertexAttribute.Tangent, VertexTangentBuffer, destinationToSourceVertexIndex, normalizeDirection: true);
                 SetVertexAttributeData(DestinationMesh, VertexAttribute.Color, VertexColorBuffer, destinationToSourceVertexIndex);
                 SetVertexAttributeData(DestinationMesh, VertexAttribute.TexCoord0, VertexTexCoord0Buffer, destinationToSourceVertexIndex);
                 SetVertexAttributeData(DestinationMesh, VertexAttribute.TexCoord1, VertexTexCoord1Buffer, destinationToSourceVertexIndex);
@@ -450,7 +451,7 @@ namespace Meshia.MeshSimplification
             }
 
         }
-        static void SetVertexAttributeData(Mesh.MeshData mesh, VertexAttribute vertexAttribute, NativeArray<float4> vertexAttributeData, NativeArray<int> destinationToSourceVertexIndex)
+        static void SetVertexAttributeData(Mesh.MeshData mesh, VertexAttribute vertexAttribute, NativeArray<float4> vertexAttributeData, NativeArray<int> destinationToSourceVertexIndex, bool normalizeDirection = false)
         {
             if (!mesh.HasVertexAttribute(vertexAttribute))
             {
@@ -466,7 +467,12 @@ namespace Meshia.MeshSimplification
 
             for (int i = 0; i < mesh.vertexCount; i++)
             {
-                SetVertexAttributeDataElement(stream, stride, offset, format, dimension, i, vertexAttributeData[destinationToSourceVertexIndex[i]]);
+                var value = vertexAttributeData[destinationToSourceVertexIndex[i]];
+                if (normalizeDirection)
+                {
+                    value.xyz = math.normalizesafe(value.xyz);
+                }
+                SetVertexAttributeDataElement(stream, stride, offset, format, dimension, i, value);
             }
         }
         static void SetVertexAttributeData(Mesh.MeshData mesh, VertexAttribute vertexAttribute, ReadOnlySpan<float> vertexAttributeData, NativeArray<int> destinationToSourceVertexIndex)
