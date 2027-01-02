@@ -1,0 +1,32 @@
+name: C# Format Suggestions
+
+on:
+  workflow_run:
+    workflows: ['C# Format']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  suggest:
+    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure' }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    concurrency:
+      group: format-suggestions-${{ github.event.workflow_run.id }}
+    steps:
+      # This is the trusted default-branch revision, never the PR checkout.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish inline formatting suggestions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dotnet run --file .github/scripts/PostFormatSuggestions.cs

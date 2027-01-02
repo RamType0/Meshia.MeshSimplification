@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Roslyn formatting workspace only; Unity owns compilation and references. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>9.0</LangVersion>
+    <DefineConstants>UNITY_EDITOR;UNITY_2023_1_OR_NEWER;ENABLE_UNITY_COLLECTIONS_CHECKS;ENABLE_NDMF;ENABLE_MODULAR_AVATAR;ENABLE_VRCHAT_BASE;ENABLE_NDMF_PLATFORM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Editor/**/*.cs;../../Ndmf/**/*.cs;../../Runtime/**/*.cs" />
+  </ItemGroup>
+</Project>

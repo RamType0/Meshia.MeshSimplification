@@ -62,3 +62,8 @@ crashlytics-build.properties
 Assets/PackageMakerWindowData.asset*
 .idea
 .vscode
+
+# C# formatting workspace
+!/.github/format/Format.csproj
+/.github/format/bin/
+/.github/format/obj/
