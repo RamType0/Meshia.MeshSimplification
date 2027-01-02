@@ -1,53 +1,100 @@
 name: Build Docs
 
-on: 
-  workflow_dispatch:
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   workflow_run:
     workflows: [Build Release]
-    types:
-      - completed
-  release:
-     types: [published, created, edited, unpublished, deleted, released]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dotnet-version:
+        description: Exact .NET SDK version (blank uses latest stable)
+        type: string
+      docfx-version:
+        description: Exact DocFX version (blank uses latest stable)
+        type: string
 
-env:
-  DOCFX_PROJECT_PATH: .docfx
-
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
-  actions: read
-  pages: write
-  id-token: write
+  contents: read
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
-  
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.pull_request.number) || (github.ref == 'refs/heads/main' && 'pages') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  publish-docs:
+  build:
+    if: >-
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          persist-credentials: false
+
+      - name: Resolve stable .NET SDK
+        env:
+          SDK_OVERRIDE: ${{ inputs.dotnet-version }}
+        run: |
+          version=$(python3 .github/scripts/build_docs.py sdk)
+          # Select this exact SDK, even if the runner already has a newer one.
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$version" > "$RUNNER_TEMP/global.json"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: ${{ runner.temp }}/global.json
+
+      - name: Install DocFX
+        working-directory: ${{ runner.temp }}
+        env:
+          DOCFX_OVERRIDE: ${{ inputs.docfx-version }}
+        run: |
+          args=()
+          if [[ -n "$DOCFX_OVERRIDE" ]]; then
+            if [[ ! "$DOCFX_OVERRIDE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Expected an exact stable DocFX version" >&2
+              exit 1
+            fi
+            args+=(--version "$DOCFX_OVERRIDE")
+          fi
+          dotnet --version
+          dotnet tool install docfx --tool-path "$RUNNER_TEMP/docfx" "${args[@]}"
+          "$RUNNER_TEMP/docfx/docfx" --version
+
+      - name: Resolve release tags
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Fetch current release state, not the ref of the triggering workflow.
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest-release.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft | not) and .published_at)' > "$RUNNER_TEMP/releases.jsonl"
+
+      - name: Build and verify documentation
+        env:
+          DOCFX: ${{ runner.temp }}/docfx/docfx
+        run: python3 .github/scripts/build_docs.py build
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: ${{ runner.temp }}/docs-site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
     steps:
-    - name: Checkout
-      uses: actions/checkout@v3
-      with:
-        submodules: recursive
-    - name: Dotnet Setup
-      uses: actions/setup-dotnet@v3
-      with:
-        dotnet-version: 8.x
-
-    - run: dotnet tool update -g docfx
-    - run: docfx ${{ env.DOCFX_PROJECT_PATH }}/docfx.json
-
-    - name: Upload artifact
-      uses: actions/upload-pages-artifact@v3
-      with:
-        # Upload entire repository
-        path: '${{ env.DOCFX_PROJECT_PATH }}/_site'
-    - name: Deploy to GitHub Pages
-      id: deployment
-      uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v4
+        id: deployment
