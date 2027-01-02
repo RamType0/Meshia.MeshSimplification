@@ -73,7 +73,7 @@ try
     }
 
     await File.AppendAllLinesAsync(RequireEnvironment("GITHUB_OUTPUT"),
-        ["outcome=run", $"commit={sha}", $"repository={sourceRepository}", $"base-commit={baseCommit}"]);
+        ["outcome=run", $"commit={sha}", $"repository={sourceRepository}", $"base-commit={baseCommit}", $"pull-number={pullNumber}"]);
     return 0;
 }
 catch (Exception error)

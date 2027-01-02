@@ -203,7 +203,16 @@ jobs:
         run: |
           dotnet run --file "$BENCHMARK_PATH/Compare.cs" -- \
             unity-baseline/mesh-performance.json unity-candidate/mesh-performance.json \
-            "$(git -C baseline rev-parse HEAD)" "$(git -C candidate rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+            "$(git -C baseline rev-parse HEAD)" "$(git -C candidate rev-parse HEAD)" \
+            comment-result.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload structured comparison for the PR comment
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_run'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mesh-performance-comment-${{ github.run_attempt }}-${{ matrix.unityVersion }}
+          path: comment-result.json
+          if-no-files-found: error
 
       - name: Upload raw measurements and Unity test output
         if: always()
@@ -217,3 +226,40 @@ jobs:
             unity-candidate/Packages/packages-lock.json
             artifacts-baseline/
             artifacts-candidate/
+
+  publish-pr-comment:
+    name: Update performance comment on the PR
+    needs: [compare, verify-fork-review]
+    if: >-
+      !cancelled() && (needs.compare.result == 'success' || needs.compare.result == 'failure') &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_run' && needs.verify-fork-review.outputs.outcome == 'run'))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: mesh-performance-comment-${{ needs.verify-fork-review.outputs.pull-number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      # github.sha is the default-branch workflow revision on approved-fork runs.
+      # An ordinary PR may reach this job only when its head is in this repository.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish current results for the exact PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_NUMBER: ${{ needs.verify-fork-review.outputs.pull-number || github.event.pull_request.number }}
+          HEAD_SHA: ${{ needs.verify-fork-review.outputs.commit || github.event.pull_request.head.sha }}
+          HEAD_REPOSITORY: ${{ needs.verify-fork-review.outputs.repository || github.event.pull_request.head.repo.full_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          BASE_SHA: ${{ needs.verify-fork-review.outputs.base-commit || github.event.pull_request.base.sha }}
+          TESTED_SHA: ${{ needs.verify-fork-review.outputs.commit || github.sha }}
+          UNITY_SUPPORTED_VERSIONS: ${{ vars.UNITY_SUPPORTED_VERSIONS }}
+        run: dotnet run --file .github/scripts/PublishMeshPerformance.cs

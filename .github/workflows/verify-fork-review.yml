@@ -11,6 +11,8 @@ on:
         value: ${{ jobs.verify.outputs.repository }}
       base-commit:
         value: ${{ jobs.verify.outputs.base-commit }}
+      pull-number:
+        value: ${{ jobs.verify.outputs.pull-number }}
 
 jobs:
   verify:
@@ -29,6 +31,7 @@ jobs:
       commit: ${{ steps.verify.outputs.commit }}
       repository: ${{ steps.verify.outputs.repository }}
       base-commit: ${{ steps.verify.outputs.base-commit }}
+      pull-number: ${{ steps.verify.outputs.pull-number }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -54,13 +57,14 @@ jobs:
           COMMIT: ${{ steps.verify.outputs.commit }}
           REPOSITORY: ${{ steps.verify.outputs.repository }}
           BASE_COMMIT: ${{ steps.verify.outputs.base-commit }}
+          PULL_NUMBER: ${{ steps.verify.outputs.pull-number }}
         run: |
           case "$OUTCOME" in
             already-merged)
-              [[ -z "$COMMIT" && -z "$REPOSITORY" && -z "$BASE_COMMIT" ]] && exit 0
+              [[ -z "$COMMIT" && -z "$REPOSITORY" && -z "$BASE_COMMIT" && -z "$PULL_NUMBER" ]] && exit 0
               ;;
             run)
-              [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ &&
+              [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ && "$PULL_NUMBER" =~ ^[1-9][0-9]*$ &&
                  "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && exit 0
               ;;
           esac
