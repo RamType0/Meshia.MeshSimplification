@@ -4,6 +4,10 @@
 
 See [`.editorconfig`](../.editorconfig) for formatting and naming rules that can be checked automatically. Keep unrelated formatting and renaming out of PRs that change functionality.
 
+## Automation and tooling
+
+Prefer C# for new automation and tooling logic, including scripts run by GitHub Actions. Use workflow YAML, existing actions, and short shell commands for orchestration and tool invocation. When a step needs custom logic beyond simple glue, put that logic in C# where practical rather than writing a substantial inline script.
+
 ## Naming
 
 - When vertices play different roles, use names that distinguish those roles. For example, prefer `survivingGeometryVertex` (the vertex that remains after the collapse) and `absorbedGeometryVertex` (the vertex merged into it) over `vertex1` and `vertex2`.
