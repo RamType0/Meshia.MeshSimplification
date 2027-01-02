@@ -32,7 +32,15 @@ try
         Console.WriteLine($"Building {channel.Label}: {channel.Commit}");
         var source = staging.CreateSubdirectory(channel.Mount == "." ? "root" : channel.Mount);
         var archive = Path.Combine(source.FullName, "source.tar");
-        await Git(workspace, "archive", "-o", archive, channel.Commit, ".docfx", "Runtime").ExecuteAsync();
+        var paths = new List<string> { ".docfx", "Runtime" };
+        // Older release tags may not contain the Editor API.
+        var editorApi = await Git(workspace, "ls-tree", "--name-only", channel.Commit, "Editor/EditorMeshSimplifier.cs").ExecuteBufferedAsync();
+        if (!string.IsNullOrWhiteSpace(editorApi.StandardOutput))
+        {
+            paths.Add(editorApi.StandardOutput.Trim());
+        }
+
+        await Git(workspace, ["archive", "-o", archive, channel.Commit, .. paths]).ExecuteAsync();
         TarFile.ExtractToDirectory(archive, source.FullName, overwriteFiles: false);
         var docs = Path.Combine(source.FullName, ".docfx");
         var manifest = channel.Mount == "." ? "../versions.json" : "../../versions.json";

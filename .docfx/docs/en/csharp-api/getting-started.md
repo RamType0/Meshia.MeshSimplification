@@ -22,6 +22,10 @@ MeshSimplifier.Simplify(originalMesh, target, options, simplifiedMesh);
 
 ```
 
+## Unity Editor-only API
+
+To simplify a mesh with `Mesh.isReadable == false` from an Editor script, use [`EditorMeshSimplifier`](~/api/Meshia.MeshSimplification.Editor.EditorMeshSimplifier.html). It provides synchronous `Simplify`, asynchronous `SimplifyAsync`, and `SimplifyBatch`. In player builds, use `MeshSimplifier` with readable meshes.
+
 ## Stateful API
 
 When processing asynchronously across multiple frames, use `Allocator.Persistent`.

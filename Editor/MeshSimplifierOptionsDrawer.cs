@@ -9,7 +9,7 @@ using UnityEngine.UIElements;
 namespace Meshia.MeshSimplification.Editor
 {
     [CustomPropertyDrawer(typeof(MeshSimplifierOptions))]
-    public class MeshSimplifierOptionsDrawer : PropertyDrawer
+    internal sealed class MeshSimplifierOptionsDrawer : PropertyDrawer
     {
         public override VisualElement CreatePropertyGUI(SerializedProperty property)
         {
