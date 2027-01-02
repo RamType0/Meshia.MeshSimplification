@@ -89,6 +89,7 @@ jobs:
     env:
       UNITY_VERSION: ${{ matrix.unityVersion }}
       HARNESS_ROOT: ${{ github.event_name == 'workflow_run' && 'trusted-harness' || 'candidate' }}
+      BENCHMARK_SUBDIR: .github/benchmarks/mesh-simplification
     steps:
       - name: Checkout trusted harness for approved forks
         if: github.event_name == 'workflow_run'
@@ -121,7 +122,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          benchmark_path="$HARNESS_ROOT/.github/benchmarks/mesh-simplification"
+          benchmark_path="$HARNESS_ROOT/$BENCHMARK_SUBDIR"
           for variant in baseline candidate; do
             project="unity-$variant"
             mkdir -p "$project"/{Assets/MeshPerformance,Packages,ProjectSettings}
@@ -205,7 +206,7 @@ jobs:
       - name: Publish comparison to the job summary
         shell: bash
         run: |
-          dotnet run --file "$benchmark_path/Compare.cs" -- \
+          dotnet run --file "$HARNESS_ROOT/$BENCHMARK_SUBDIR/Compare.cs" -- \
             unity-baseline/mesh-performance.json unity-candidate/mesh-performance.json \
             "$(git -C baseline rev-parse HEAD)" "$(git -C candidate rev-parse HEAD)" \
             comment-result.json >> "$GITHUB_STEP_SUMMARY"
