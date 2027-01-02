@@ -1,6 +1,9 @@
 name: Mesh simplification performance
 
 on:
+  workflow_run:
+    workflows: [Fork Unity Review Signal]
+    types: [completed]
   workflow_dispatch:
     inputs:
       baseline_ref:
@@ -22,14 +25,58 @@ permissions:
   contents: read
 
 jobs:
+  verify-fork-review:
+    if: github.event_name == 'workflow_run'
+    uses: ./.github/workflows/verify-fork-review.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+
+  approved-fork-paths:
+    needs: verify-fork-review
+    if: needs.verify-fork-review.outputs.outcome == 'run'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.verify-fork-review.outputs.base-commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check benchmark paths on the verified commits
+        id: diff
+        shell: bash
+        env:
+          BASE_COMMIT: ${{ needs.verify-fork-review.outputs.base-commit }}
+          FORK_COMMIT: ${{ needs.verify-fork-review.outputs.commit }}
+          FORK_REPO: ${{ needs.verify-fork-review.outputs.repository }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$GITHUB_SERVER_URL/$FORK_REPO.git" "$FORK_COMMIT"
+          # Match the PR path filter with a three-dot diff; never diff a mutable fork branch.
+          difference=0
+          git diff --quiet "$BASE_COMMIT...$FORK_COMMIT" -- \
+            Runtime/ package.json .github/benchmarks/mesh-simplification/ \
+            .github/workflows/mesh-performance.yml || difference=$?
+          case "$difference" in
+            0) echo 'changed=false' >> "$GITHUB_OUTPUT" ;;
+            1) echo 'changed=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$difference" ;;
+          esac
+
   compare:
     name: Compare mesh performance on Unity ${{ matrix.unityVersion }}
-    # The Unity license is unavailable to fork PRs. Do not use pull_request_target
-    # to run candidate code with credentials from the base repository.
+    needs: [verify-fork-review, approved-fork-paths]
+    # Fork code can enter GameCI only after the current head passes the same approval gate as Unity tests.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'push' && !github.event.repository.fork)
+      !cancelled() &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'push' && !github.event.repository.fork) ||
+       (github.event_name == 'workflow_run' && needs.approved-fork-paths.result == 'success' &&
+        needs.approved-fork-paths.outputs.changed == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -41,11 +88,21 @@ jobs:
           - unityVersion: 2022.3.22f1
     env:
       UNITY_VERSION: ${{ matrix.unityVersion }}
-      BENCHMARK_PATH: candidate/.github/benchmarks/mesh-simplification
+      BENCHMARK_PATH: ${{ github.event_name == 'workflow_run' && 'trusted-harness' || 'candidate' }}/.github/benchmarks/mesh-simplification
     steps:
+      - name: Checkout trusted harness for approved forks
+        if: github.event_name == 'workflow_run'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: trusted-harness
+          persist-credentials: false
+
       - name: Checkout candidate
         uses: actions/checkout@v7.0.1
         with:
+          repository: ${{ needs.verify-fork-review.outputs.repository || github.repository }}
+          ref: ${{ needs.verify-fork-review.outputs.commit || '' }}
           path: candidate
           persist-credentials: false
           lfs: true
@@ -54,7 +111,7 @@ jobs:
       - name: Checkout baseline
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.before || inputs.baseline_ref }}
+          ref: ${{ needs.verify-fork-review.outputs.base-commit || github.event.pull_request.base.sha || github.event.before || inputs.baseline_ref }}
           path: baseline
           persist-credentials: false
           lfs: true
