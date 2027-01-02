@@ -42,11 +42,18 @@ namespace Meshia.MeshSimplification
             GeometryVersions.Clear();
             GeometryLocked.Resize(0);
             GeometryFaces.Clear();
-            if (!UsesSharedGeometry.Value) return;
+            if (!UsesSharedGeometry.Value)
+            {
+                return;
+            }
 
             int count = GeometryParents.Length;
             int faceCapacity = Triangles.Length * 3;
-            if (GeometryFaces.Capacity < faceCapacity) GeometryFaces.Capacity = faceCapacity;
+            if (GeometryFaces.Capacity < faceCapacity)
+            {
+                GeometryFaces.Capacity = faceCapacity;
+            }
+
             GeometryVersions.Resize(count, NativeArrayOptions.ClearMemory);
             GeometryLocked.Resize(count, NativeArrayOptions.ClearMemory);
             BuildGeometry();
@@ -65,10 +72,19 @@ namespace Meshia.MeshSimplification
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
             for (int vertex = 0; vertex < count; vertex++)
             {
-                if (GeometryParents[vertex] != vertex) continue;
+                if (GeometryParents[vertex] != vertex)
+                {
+                    continue;
+                }
+
                 queue.GetNeighbors(vertex, neighbors);
                 foreach (int neighbor in neighbors)
-                    if (vertex < neighbor) queue.Enqueue(vertex, neighbor);
+                {
+                    if (vertex < neighbor)
+                    {
+                        queue.Enqueue(vertex, neighbor);
+                    }
+                }
             }
         }
 
@@ -84,15 +100,28 @@ namespace Meshia.MeshSimplification
                     VertexErrorQuadrics[wedge] = default;
                 }
                 if (factory.IsVertexPreserved(wedge))
+                {
                     GeometryLocked.Set(vertex, true);
+                }
             }
             for (int triangle = 0; triangle < Triangles.Length; triangle++)
             {
-                if (DiscardedTriangle.IsSet(triangle)) continue;
+                if (DiscardedTriangle.IsSet(triangle))
+                {
+                    continue;
+                }
+
                 var vertices = WedgeMatcher.GetGeometryTriangle(Triangles[triangle], GeometryParents.AsArray().AsReadOnlySpan());
                 GeometryFaces.Add(vertices.x, triangle);
-                if (vertices.y != vertices.x) GeometryFaces.Add(vertices.y, triangle);
-                if (vertices.z != vertices.x && vertices.z != vertices.y) GeometryFaces.Add(vertices.z, triangle);
+                if (vertices.y != vertices.x)
+                {
+                    GeometryFaces.Add(vertices.y, triangle);
+                }
+
+                if (vertices.z != vertices.x && vertices.z != vertices.y)
+                {
+                    GeometryFaces.Add(vertices.z, triangle);
+                }
             }
         }
     }

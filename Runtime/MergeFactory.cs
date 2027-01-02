@@ -83,7 +83,9 @@ namespace Meshia.MeshSimplification
 
             var dimension = VertexBlendIndicesBuffer.Length / VertexPositionBuffer.Length;
             if (dimension <= 0)
+            {
                 return 0;
+            }
 
             var vertexBlendWeights = VertexBlendWeightBuffer.AsReadOnlySpan();
             var vertexBlendIndices = VertexBlendIndicesBuffer.AsReadOnlySpan();
@@ -130,8 +132,13 @@ namespace Meshia.MeshSimplification
         {
             var sum = 0f;
             for (var i = 0; i < weights.Length; i++)
+            {
                 if (weights[i] > 0)
+                {
                     sum += weights[i];
+                }
+            }
+
             return sum;
         }
     }

@@ -144,7 +144,10 @@ namespace Meshia.MeshSimplification
                     int wedgeIndex = triangleWedgeIndices[cornerIndex];
                     bool isWedgeAlreadyCollected = false;
                     for (int collectedWedgeIndex = 0; collectedWedgeIndex < wedgesOnDisappearingTriangles.Length; collectedWedgeIndex++)
+                    {
                         isWedgeAlreadyCollected |= wedgesOnDisappearingTriangles[collectedWedgeIndex] == wedgeIndex;
+                    }
+
                     if (!isWedgeAlreadyCollected)
                     {
                         wedgesOnDisappearingTriangles.Add(wedgeIndex);
@@ -197,10 +200,13 @@ namespace Meshia.MeshSimplification
         readonly bool HasFaceOutsideEdge(int wedge, int firstFace, int secondFace)
         {
             foreach (int triangleIndex in VertexContainingTriangles.GetValuesForKey(wedge))
+            {
                 if (triangleIndex != firstFace && triangleIndex != secondFace)
                 {
                     return true;
                 }
+            }
+
             return false;
         }
 

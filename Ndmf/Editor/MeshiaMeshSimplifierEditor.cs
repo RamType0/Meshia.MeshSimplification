@@ -15,7 +15,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
     {
         [SerializeField]
         VisualTreeAsset visualTreeAsset = null!;
-        
+
         public override VisualElement CreateInspectorGUI()
         {
             VisualElement root = new();
@@ -62,7 +62,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
 
                 }
             };
-            
+
             return root;
         }
 
@@ -72,14 +72,14 @@ namespace Meshia.MeshSimplification.Ndmf.Editor
             if (ndmfMeshSimplifier.TryGetComponent<MeshFilter>(out var meshFilter))
             {
                 targetMesh = meshFilter.sharedMesh;
-                if (targetMesh != null) 
+                if (targetMesh != null)
                 {
                     return true;
                 }
             }
             if (ndmfMeshSimplifier.TryGetComponent<SkinnedMeshRenderer>(out var skinnedMeshRenderer))
             {
-                targetMesh = skinnedMeshRenderer.sharedMesh; 
+                targetMesh = skinnedMeshRenderer.sharedMesh;
                 if (targetMesh != null)
                 {
                     return true;

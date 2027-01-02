@@ -18,18 +18,28 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
             var groups = new List<RenderGroup>();
             foreach (var root in context.GetAvatarRoots())
             {
-                if (context.ActiveInHierarchy(root) is false) continue;
+                if (context.ActiveInHierarchy(root) is false)
+                {
+                    continue;
+                }
+
                 foreach (var component in context.GetComponentsInChildren<MeshiaCascadingAvatarMeshSimplifier>(root, true))
                 {
                     var componentEnabled = context.Observe(component.gameObject, g => g.activeInHierarchy);
-                    if (!componentEnabled) continue;
+                    if (!componentEnabled)
+                    {
+                        continue;
+                    }
 
                     var targetCount = context.Observe(component, c => c.Entries.Count());
                     for (int i = 0; i < targetCount; i++)
                     {
                         var index = i;
                         var targetEnabled = context.Observe(component, c => c.Entries[index].IsValid(c) && c.Entries[index].Enabled);
-                        if (!targetEnabled) continue;
+                        if (!targetEnabled)
+                        {
+                            continue;
+                        }
 
                         var renderer = component.Entries[index].GetTargetRenderer(component)!;
                         groups.Add(RenderGroup.For(renderer).WithData<(MeshiaCascadingAvatarMeshSimplifier, int)>((component, index)));
@@ -38,7 +48,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
             }
             return groups.ToImmutableList();
         }
-        
+
         protected override (MeshSimplificationTarget, MeshSimplifierOptions, BitArray?) QueryTarget(ComputeContext context, RenderGroup group, Renderer original, Renderer proxy)
         {
             var data = group.GetData<(MeshiaCascadingAvatarMeshSimplifier, int)>();
@@ -53,7 +63,7 @@ namespace Meshia.MeshSimplification.Ndmf.Editor.Preview
             return (target, cascadingTarget.Options, preserveBorderEdgeBoneIndices);
         }
 
-        
+
     }
 }
 

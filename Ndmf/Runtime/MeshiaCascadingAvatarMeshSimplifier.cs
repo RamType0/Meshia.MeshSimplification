@@ -23,7 +23,7 @@ namespace Meshia.MeshSimplification.Ndmf
         public List<MeshiaCascadingAvatarMeshSimplifierRendererEntry> Entries = new();
         public int TargetTriangleCount = 70000;
         public bool AutoAdjustEnabled = true;
-        
+
         public void RefreshEntries()
         {
             using (ListPool<Renderer>.Get(out var ownedRenderers))
@@ -35,14 +35,14 @@ namespace Meshia.MeshSimplification.Ndmf
                 Entries.AddRange(addedEntries);
             }
 
-            
+
         }
 
         private void GetOwnedRenderers(List<Renderer> ownedRenderers)
         {
             var myScopeOrigin = transform.parent;
 
-            if(myScopeOrigin == null)
+            if (myScopeOrigin == null)
             {
                 throw new InvalidOperationException($"{nameof(MeshiaCascadingAvatarMeshSimplifier)} should not be attached to root GameObject.");
             }
@@ -55,7 +55,7 @@ namespace Meshia.MeshSimplification.Ndmf
                     if (childSimplifier != this)
                     {
                         var otherScopeOrigin = childSimplifier.transform.parent;
-                        if(otherScopeOrigin == myScopeOrigin)
+                        if (otherScopeOrigin == myScopeOrigin)
                         {
                             throw new InvalidOperationException($"Multiple {nameof(MeshiaCascadingAvatarMeshSimplifier)} is attached to direct children of GameObject. This is not allowed.");
                         }
@@ -118,7 +118,7 @@ namespace Meshia.MeshSimplification.Ndmf
                 }
             }
 
-            
+
         }
 
         public void ResolveReferences()
@@ -217,18 +217,38 @@ namespace Meshia.MeshSimplification.Ndmf
 
         internal static bool IsValidTarget([NotNullWhen(true)] Renderer? renderer)
         {
-            if (renderer == null) return false;
-            if (IsEditorOnlyInHierarchy(renderer.gameObject)) return false;
-            if (renderer is not SkinnedMeshRenderer and not MeshRenderer) return false;
+            if (renderer == null)
+            {
+                return false;
+            }
+
+            if (IsEditorOnlyInHierarchy(renderer.gameObject))
+            {
+                return false;
+            }
+
+            if (renderer is not SkinnedMeshRenderer and not MeshRenderer)
+            {
+                return false;
+            }
+
             var mesh = RendererUtility.GetMesh(renderer);
-            if (mesh == null || mesh.GetTriangleCount() == 0) return false;
+            if (mesh == null || mesh.GetTriangleCount() == 0)
+            {
+                return false;
+            }
+
             return true;
         }
 
         internal Renderer? GetTargetRenderer(Component container)
         {
             var obj = RendererObjectReference.Get(container);
-            if (obj == null) return null;
+            if (obj == null)
+            {
+                return null;
+            }
+
             return obj.TryGetComponent<Renderer>(out var renderer) && renderer is (MeshRenderer or SkinnedMeshRenderer) ? renderer : null;
         }
 
@@ -236,7 +256,11 @@ namespace Meshia.MeshSimplification.Ndmf
 
         internal static bool IsEditorOnlyInHierarchy(GameObject gameObject)
         {
-            if (gameObject == null) return false;
+            if (gameObject == null)
+            {
+                return false;
+            }
+
             Transform current = gameObject.transform;
             while (current != null)
             {

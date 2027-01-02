@@ -187,13 +187,17 @@ namespace Meshia.MeshSimplification
         internal static void CheckAllocator(AllocatorManager.AllocatorHandle allocator)
         {
             if (allocator.ToAllocator <= Allocator.None)
+            {
                 throw new ArgumentException($"Allocator {allocator} must not be None or Invalid");
+            }
         }
         [Conditional("ENABLE_UNITY_COLLECTIONS_CHECKS"), Conditional("UNITY_DOTS_DEBUG")]
         static void CheckInitialCapacity(int initialCapacity)
         {
             if (initialCapacity < 0)
+            {
                 throw new ArgumentOutOfRangeException(nameof(initialCapacity), "Capacity must be >= 0");
+            }
         }
     }
 

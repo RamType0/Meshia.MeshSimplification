@@ -47,7 +47,10 @@ namespace Meshia.MeshSimplification
             {
                 vertexErrorQuadric += TriangleErrorQuadrics[triangleIndex];
                 // Fully preserved border vertices cannot move, so only the face cost is needed.
-                if (PreserveBorderEdges) continue;
+                if (PreserveBorderEdges)
+                {
+                    continue;
+                }
 
                 var triangle = Triangles[triangleIndex];
 
@@ -79,8 +82,15 @@ namespace Meshia.MeshSimplification
                     // A plane containing the boundary edge penalizes motion across it,
                     // while the face quadric handles motion perpendicular to the surface.
                     var faceNormal = TriangleNormals[triangleIndex];
-                    if (boundary0) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c0, vertexPosition, faceNormal);
-                    if (boundary1) vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c1, vertexPosition, faceNormal);
+                    if (boundary0)
+                    {
+                        vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c0, vertexPosition, faceNormal);
+                    }
+
+                    if (boundary1)
+                    {
+                        vertexErrorQuadric += ComputeBoundaryQuadric(belongingEdges.c1, vertexPosition, faceNormal);
+                    }
                 }
             }
             VertexErrorQuadrics[vertexIndex] = vertexErrorQuadric;

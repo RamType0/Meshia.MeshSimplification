@@ -17,7 +17,11 @@ namespace Meshia.MeshSimplification.Ndmf
                         if (meshRenderer.TryGetComponent<MeshFilter>(out var meshFilter))
                         {
                             var mesh = meshFilter.sharedMesh;
-                            if (mesh == null) return null;
+                            if (mesh == null)
+                            {
+                                return null;
+                            }
+
                             return mesh;
                         }
                         else
@@ -28,21 +32,29 @@ namespace Meshia.MeshSimplification.Ndmf
                 case SkinnedMeshRenderer skinnedMeshRenderer:
                     {
                         var mesh = skinnedMeshRenderer.sharedMesh;
-                        if (mesh == null) return null;
+                        if (mesh == null)
+                        {
+                            return null;
+                        }
+
                         return mesh;
                     }
                 default:
                     throw new ArgumentException($"Unsupported type of renderer: {renderer.GetType()}");
             }
         }
-        
+
         public static void SetMesh(Renderer renderer, Mesh mesh)
         {
             switch (renderer)
             {
                 case MeshRenderer meshrenderer:
                     var meshfilter = meshrenderer.GetComponent<MeshFilter>();
-                    if (meshfilter == null) throw new ArgumentException($"The associated renderer was {nameof(MeshRenderer)}, but it has no {nameof(MeshFilter)}.");
+                    if (meshfilter == null)
+                    {
+                        throw new ArgumentException($"The associated renderer was {nameof(MeshRenderer)}, but it has no {nameof(MeshFilter)}.");
+                    }
+
                     meshfilter.sharedMesh = mesh;
                     break;
                 case SkinnedMeshRenderer skinnedMeshRenderer:

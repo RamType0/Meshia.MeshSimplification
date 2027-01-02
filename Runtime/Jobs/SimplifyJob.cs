@@ -180,7 +180,10 @@ namespace Meshia.MeshSimplification
             using var deferred = new UnsafeList<VertexMerge>(16, Allocator.Temp);
             while (totalError < maxTotalError && VertexMerges.TryDequeue(out var merge))
             {
-                if (!IsValidGeometryMerge(merge, topology)) continue;
+                if (!IsValidGeometryMerge(merge, topology))
+                {
+                    continue;
+                }
                 // Queue order uses error per vertex, not total error.
                 // Require a cost below the budget; NaN must not pass.
                 if (!(totalError + merge.Cost < maxTotalError))
@@ -208,7 +211,9 @@ namespace Meshia.MeshSimplification
                 ApplyGeometryMerge(merge);
             }
             else
+            {
                 ApplySingleMerge(merge);
+            }
         }
 
         readonly bool IsValidMerge(VertexMerge merge, in GeometryTopologyScratch topology)
@@ -292,7 +297,7 @@ namespace Meshia.MeshSimplification
         }
 
         readonly bool IsDiscardedVertex(int vertex) => DiscardedVertex.IsSet(vertex);
-        
+
         void DiscardVertex(int vertex)
         {
             if (!IsDiscardedVertex(vertex))
@@ -489,7 +494,11 @@ namespace Meshia.MeshSimplification
         bool RefreshMergeCandidate(int2 edge)
         {
             var factory = MergeFactory;
-            if (!factory.TryComputeMerge(edge, out var merge)) return false;
+            if (!factory.TryComputeMerge(edge, out var merge))
+            {
+                return false;
+            }
+
             EnqueueCandidate(merge);
             return true;
         }
@@ -529,9 +538,17 @@ namespace Meshia.MeshSimplification
                             var barycentricCoordinate = ComputeBarycentricCoordinate(triangleVertexPositions, mergePosition);
 
 
-                            if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
+                            if (!geometryOwnsDeformation)
+                            {
+                                VertexPositionBuffer[vertexA] = mergePosition;
+                            }
+
                             MergeTriangleAttributes(triangle, vertexA, barycentricCoordinate);
-                            if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                            if (!geometryOwnsDeformation)
+                            {
+                                MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                            }
+
                             return;
                         }
                     }
@@ -540,10 +557,17 @@ namespace Meshia.MeshSimplification
                 {
                     float lerpFactor = ComputeLerpFactor(vertexA, vertexB, mergePosition);
 
-                    if (!geometryOwnsDeformation) VertexPositionBuffer[vertexA] = mergePosition;
+                    if (!geometryOwnsDeformation)
+                    {
+                        VertexPositionBuffer[vertexA] = mergePosition;
+                    }
 
                     MergeEdgeVectorAttributes(vertexA, vertexB, lerpFactor);
-                    if (!geometryOwnsDeformation) MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                    if (!geometryOwnsDeformation)
+                    {
+                        MergeBlendWeightAndIndices(vertexA, vertexB, lerpFactor);
+                    }
+
                     MergeBlendShapes(vertexA, vertexB, lerpFactor);
                 }
             }
@@ -596,22 +620,22 @@ namespace Meshia.MeshSimplification
 
         readonly float3 ComputeBarycentricCoordinate(float3x3 triangleVertexPositions, float3 position)
         {
-            var AB = triangleVertexPositions.c1 - triangleVertexPositions.c0;
-            var AC = triangleVertexPositions.c2 - triangleVertexPositions.c0;
-            var AP = position - triangleVertexPositions.c0;
+            var ab = triangleVertexPositions.c1 - triangleVertexPositions.c0;
+            var ac = triangleVertexPositions.c2 - triangleVertexPositions.c0;
+            var ap = position - triangleVertexPositions.c0;
 
-            var dotABAB = math.dot(AB, AB);
-            var dotABAC = math.dot(AB, AC);
-            var dotACAC = math.dot(AC, AC);
-            var dotAPAB = math.dot(AP, AB);
-            var dotAPAC = math.dot(AP, AC);
+            var dotABAB = math.dot(ab, ab);
+            var dotABAC = math.dot(ab, ac);
+            var dotACAC = math.dot(ac, ac);
+            var dotAPAB = math.dot(ap, ab);
+            var dotAPAC = math.dot(ap, ac);
             var denom = dotABAB * dotACAC - dotABAC * dotABAC;
 
             // Make sure the denominator is not too small to cause math problems
-            const float DenomEpilson = 0.00000001f;
-            if (math.abs(denom) < DenomEpilson)
+            const float denomEpsilon = 0.00000001f;
+            if (math.abs(denom) < denomEpsilon)
             {
-                denom = DenomEpilson;
+                denom = denomEpsilon;
             }
 
             var y = (dotACAC * dotAPAB - dotABAC * dotAPAC) / denom;
@@ -726,7 +750,9 @@ namespace Meshia.MeshSimplification
                 foreach (ref var weight in blendWeightsAB)
                 {
                     if (math.isnan(weight))
+                    {
                         weight = 0f;
+                    }
                 }
 
                 // Preprocessing makes positive influences unique per vertex.
@@ -736,19 +762,25 @@ namespace Meshia.MeshSimplification
                     ref var weightA = ref blendWeightsA[a];
                     // Only positive weights contribute; NaN is not a valid influence.
                     if (!(weightA > 0f))
+                    {
                         continue;
+                    }
 
                     var indexA = blendIndicesA[a];
 
                     for (int b = 0; b < blendIndicesB.Length; b++)
                     {
                         if (indexA != blendIndicesB[b])
+                        {
                             continue;
+                        }
 
                         ref var weightB = ref blendWeightsB[b];
                         // Ignore NaN here as well as non-positive weights.
                         if (!(weightB > 0f))
+                        {
                             continue;
+                        }
 
                         weightA += weightB;
                         weightB = float.NegativeInfinity;

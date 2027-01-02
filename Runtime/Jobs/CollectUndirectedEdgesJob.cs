@@ -18,7 +18,10 @@ namespace Meshia.MeshSimplification
         {
             bool usesSharedGeometry = StitchSeamEdges && HasSharedGeometry();
             UsesSharedGeometry.Value = usesSharedGeometry;
-            if (usesSharedGeometry) return;
+            if (usesSharedGeometry)
+            {
+                return;
+            }
 
             UndirectedEdges.Capacity = DirectedEdges.Count;
 
@@ -26,16 +29,26 @@ namespace Meshia.MeshSimplification
             foreach (var pair in DirectedEdges)
             {
                 if (pair.x <= pair.y)
+                {
                     UndirectedEdges.AddNoResize(pair);
+                }
                 else if (!DirectedEdges.Contains(pair.yx))
+                {
                     UndirectedEdges.AddNoResize(pair.yx);
+                }
             }
         }
 
         readonly bool HasSharedGeometry()
         {
             for (int wedge = 0; wedge < GeometryParents.Length; ++wedge)
-                if (GeometryParents[wedge] != wedge) return true;
+            {
+                if (GeometryParents[wedge] != wedge)
+                {
+                    return true;
+                }
+            }
+
             return false;
         }
     }
