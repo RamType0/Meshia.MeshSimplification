@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 
 const string patchName = "dotnet-format.patch";
@@ -11,34 +12,34 @@ const int maxSuggestions = 30;
 var sourcePath = new Regex(@"\A(?:Editor|Ndmf|Runtime)/(?:[\w.-]+/)*[\w.-]+\.cs\z", RegexOptions.ECMAScript);
 var hunkHeader = new Regex(@"\A@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?\z", RegexOptions.ECMAScript);
 
-using var eventJson = JsonDocument.Parse(File.ReadAllBytes(RequireEnvironment("GITHUB_EVENT_PATH")));
-var run = eventJson.RootElement.GetProperty("workflow_run");
-if (Text(run, "event") != "pull_request" || Text(run, "conclusion") != "failure" ||
-    Text(run, "path") != ".github/workflows/dotnet-format.yml" ||
-    run.GetProperty("head_repository") is not { ValueKind: JsonValueKind.Object } runRepository)
+var json = FormatSuggestionJsonContext.Default;
+WorkflowRunEvent workflowEvent;
+using (var eventStream = File.OpenRead(RequireEnvironment("GITHUB_EVENT_PATH")))
+{
+    workflowEvent = Deserialize(eventStream, json.WorkflowRunEvent);
+}
+var run = workflowEvent.WorkflowRun;
+if (run is not
+    {
+        Event: "pull_request", Conclusion: "failure", Path: ".github/workflows/dotnet-format.yml",
+        HeadRepository: { } runRepository, HeadBranch: { } headBranch, HeadSha: { } headSha,
+    })
 {
     return;
 }
 
 var repository = $"repos/{RequireEnvironment("GITHUB_REPOSITORY")}";
-var runId = Number(run, "id");
-var attempt = Number(run, "run_attempt");
-var artifacts = (await GetJsonAsync($"{repository}/actions/runs/{runId}/artifacts?name=dotnet-format-patch-{attempt}"))
-    .GetProperty("artifacts").EnumerateArray().ToArray();
-if (artifacts is not [var artifact] || artifact.GetProperty("expired").GetBoolean() ||
-    Number(artifact, "size_in_bytes") > maxPatchBytes)
+var artifactList = await GetJsonAsync(
+    $"{repository}/actions/runs/{run.Id}/artifacts?name=dotnet-format-patch-{run.RunAttempt}", json.ArtifactList);
+if (artifactList.Artifacts is not [{ Expired: false } artifact] || artifact.SizeInBytes > maxPatchBytes)
 {
     Console.WriteLine("No usable formatting patch for this run.");
     return;
 }
 
 // workflow_run.pull_requests can be empty for fork-originated runs.
-var headBranch = Text(run, "head_branch");
-var headSha = Text(run, "head_sha");
-var headRepositoryId = Number(runRepository, "id");
-var headOwner = Text(runRepository.GetProperty("owner"), "login");
-var headFilter = Uri.EscapeDataString($"{headOwner}:{headBranch}");
-var candidates = (await GetPagesAsync($"{repository}/pulls?state=open&head={headFilter}&per_page=100"))
+var headFilter = Uri.EscapeDataString($"{runRepository.Owner.Login}:{headBranch}");
+var candidates = (await GetPagesAsync($"{repository}/pulls?state=open&head={headFilter}&per_page=100", json.PullPages))
     .Where(MatchesHead).Take(2).ToArray();
 if (candidates is not [var candidate])
 {
@@ -46,83 +47,73 @@ if (candidates is not [var candidate])
     return;
 }
 
-var pullEndpoint = $"{repository}/pulls/{Number(candidate, "number")}";
-var marker = $"<!-- dotnet-format:{runId}:{attempt} -->";
-if ((await GetPagesAsync($"{pullEndpoint}/reviews?per_page=100")).Any(review =>
-    review.GetProperty("user") is { ValueKind: JsonValueKind.Object } user &&
-    Text(user, "login") == "github-actions[bot]" &&
-    Text(review, "body")?.Contains(marker, StringComparison.Ordinal) == true))
+var pullEndpoint = $"{repository}/pulls/{candidate.Number}";
+var marker = $"<!-- dotnet-format:{run.Id}:{run.RunAttempt} -->";
+if ((await GetPagesAsync($"{pullEndpoint}/reviews?per_page=100", json.ReviewPages)).Any(review =>
+    review.User?.Login == "github-actions[bot]" && review.Body?.Contains(marker, StringComparison.Ordinal) == true))
 {
     Console.WriteLine("Suggestions for this run were already published.");
     return;
 }
 
-var archive = await CallGitHubAsync($"{repository}/actions/artifacts/{Number(artifact, "id")}/zip");
-var patch = ReadPatch(archive);
+var patch = await ReadApiResponseAsync($"{repository}/actions/artifacts/{artifact.Id}/zip", ReadPatch,
+    maxResponseBytes: maxPatchBytes);
 if (string.IsNullOrEmpty(patch))
 {
     Console.WriteLine("No usable formatting patch in the artifact.");
     return;
 }
 
-var files = await GetPagesAsync($"{pullEndpoint}/files?per_page=100");
+var files = await GetPagesAsync($"{pullEndpoint}/files?per_page=100", json.FilePages);
 var comments = GetSuggestions(patch, files).Take(maxSuggestions).ToArray();
-if (comments.Length == 0 || !MatchesHead(await GetJsonAsync(pullEndpoint)))
+if (comments.Length == 0 || !MatchesHead(await GetJsonAsync(pullEndpoint, json.PullRequest)))
 {
     Console.WriteLine("No inline suggestions applicable to the current PR.");
     return;
 }
 
-var reviewPayload = new Review(
-    headSha!, "COMMENT",
+var reviewPayload = new ReviewSubmission(
+    headSha, "COMMENT",
     "Formatting suggestions generated by PR CI. Review the changes before applying. " +
         $"The full patch is available in the failed run's artifacts.\n\n{marker}",
     comments);
-await CallGitHubAsync($"{pullEndpoint}/reviews", payload: JsonSerializer.Serialize(reviewPayload, ReviewJsonContext.Default.Review));
+await ReadApiResponseAsync($"{pullEndpoint}/reviews", _ => true,
+    payload: JsonSerializer.Serialize(reviewPayload, json.ReviewSubmission));
 Console.WriteLine($"Posted {comments.Length} formatting suggestions.");
 
-bool MatchesHead(JsonElement pull)
-{
-    var head = pull.GetProperty("head");
-    return Text(pull, "state") == "open" && Text(head, "sha") == headSha && Text(head, "ref") == headBranch &&
-        head.GetProperty("repo") is { ValueKind: JsonValueKind.Object } source && Number(source, "id") == headRepositoryId;
-}
+bool MatchesHead(PullRequest pull) =>
+    pull.State == "open" && pull.Head.Sha == headSha && pull.Head.Ref == headBranch &&
+    pull.Head.Repo?.Id == runRepository.Id;
 
-string? ReadPatch(byte[] archive)
+/// <summary>Reads a single bounded UTF-8 entry without extracting untrusted files.</summary>
+string? ReadPatch(Stream archive)
 {
-    if (archive.Length > maxPatchBytes)
-    {
-        return null;
-    }
-
     try
     {
-        using var bundle = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
+        using var bundle = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true);
         if (bundle.Entries is not [var entry] || entry.FullName != patchName || entry.Length is <= 0 or > maxPatchBytes)
         {
             return null;
         }
 
         using var contents = entry.Open();
-        var buffer = new byte[maxPatchBytes + 1];
-        var count = contents.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-        return count == entry.Length ? new UTF8Encoding(false, true).GetString(buffer, 0, count) : null;
+        var buffer = new byte[checked((int)entry.Length)];
+        contents.ReadExactly(buffer);
+        return contents.ReadByte() == -1 ? new UTF8Encoding(false, true).GetString(buffer) : null;
     }
-    catch (Exception exception) when (exception is InvalidDataException or DecoderFallbackException or NotSupportedException)
+    catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException or
+        DecoderFallbackException or NotSupportedException)
     {
         return null;
     }
 }
 
-IEnumerable<Suggestion> GetSuggestions(string patchText, IEnumerable<JsonElement> files)
+IEnumerable<Suggestion> GetSuggestions(string patchText, IEnumerable<PullFile> files)
 {
-    // The artifact is untrusted. Require the old text to match the right side of the current PR diff.
-    var positions = files.Where(file => Text(file, "filename") is { } path && sourcePath.IsMatch(path))
-        .ToDictionary(file => Text(file, "filename")!, file =>
-            file.TryGetProperty("patch", out var diff) && diff.GetString() is { } text
-                ? ParseHunks(text).SelectMany(hunk => hunk.New.Select((line, index) => (Line: hunk.NewStart + index, Text: line)))
-                    .ToDictionary(pair => pair.Line, pair => pair.Text)
-                : new Dictionary<int, string>());
+    var rightSideByFile = files.Where(file => file.Patch is not null && sourcePath.IsMatch(file.Filename))
+        .ToDictionary(file => file.Filename, file => ParseHunks(file.Patch!)
+            .SelectMany(hunk => hunk.NewLines.Index().Select(line => (Number: hunk.NewStart + line.Index, line.Item)))
+            .ToDictionary(line => line.Number, line => line.Item));
     var postedLines = new HashSet<(string Path, int Line)>();
     foreach (var section in Regex.Split(patchText, "^diff --git ", RegexOptions.Multiline).Skip(1))
     {
@@ -133,35 +124,39 @@ IEnumerable<Suggestion> GetSuggestions(string patchText, IEnumerable<JsonElement
         }
 
         var path = oldFile[4..];
-        if (!positions.TryGetValue(path, out var rightSide) || newFile != $"+++ {path}")
+        if (!rightSideByFile.TryGetValue(path, out var rightSide) || newFile != $"+++ {path}")
         {
             continue;
         }
 
         foreach (var hunk in ParseHunks(diff))
         {
-            if (hunk.Old.Count is 0 or > 50 || hunk.New.Count is 0 or > 50 || hunk.Old.SequenceEqual(hunk.New))
+            if (hunk.OldLines.Count is 0 or > 50 || hunk.NewLines.Count is 0 or > 50 || hunk.OldLines.SequenceEqual(hunk.NewLines))
             {
                 continue;
             }
 
-            var replacement = string.Join('\n', hunk.New);
+            var replacement = string.Join('\n', hunk.NewLines);
             if (replacement.Length > 4000 || replacement.Contains("```", StringComparison.Ordinal) ||
                 replacement.Any(character => char.IsControl(character) && character is not ('\t' or '\n')))
             {
                 continue;
             }
 
-            var lines = Enumerable.Range(hunk.OldStart, hunk.Old.Count).ToArray();
-            if (lines.Where((line, index) => postedLines.Contains((path, line)) ||
-                !rightSide.TryGetValue(line, out var text) || text != hunk.Old[index]).Any())
+            // Compare every old line to the right side of the PR diff before trusting the replacement.
+            var oldLinesMatch = hunk.OldLines.Index().All(line =>
+                !postedLines.Contains((path, hunk.OldStart + line.Index)) &&
+                rightSide.TryGetValue(hunk.OldStart + line.Index, out var text) && text == line.Item);
+            if (!oldLinesMatch)
             {
                 continue;
             }
 
-            postedLines.UnionWith(lines.Select(line => (path, line)));
-            yield return new Suggestion(path, "RIGHT", lines[^1], $"```suggestion\n{replacement}\n```",
-                lines.Length > 1 ? lines[0] : null, lines.Length > 1 ? "RIGHT" : null);
+            postedLines.UnionWith(Enumerable.Range(hunk.OldStart, hunk.OldLines.Count).Select(line => (path, line)));
+            var isMultiline = hunk.OldLines.Count > 1;
+            var endLine = hunk.OldStart + hunk.OldLines.Count - 1;
+            yield return new Suggestion(path, "RIGHT", endLine, $"```suggestion\n{replacement}\n```",
+                isMultiline ? hunk.OldStart : null, isMultiline ? "RIGHT" : null);
         }
     }
 }
@@ -217,22 +212,22 @@ static bool TryReadRange(Group startGroup, Group countGroup, out int start, out 
 
 static string RequireEnvironment(string name) => Environment.GetEnvironmentVariable(name) ??
     throw new InvalidOperationException($"Missing environment variable: {name}");
-static string? Text(JsonElement element, string name) => element.GetProperty(name).GetString();
-static long Number(JsonElement element, string name) => element.GetProperty(name).GetInt64();
+static T Deserialize<T>(Stream data, JsonTypeInfo<T> typeInfo) where T : class =>
+    JsonSerializer.Deserialize(data, typeInfo) ?? throw new JsonException("Expected a non-null JSON response.");
 
-static async Task<IEnumerable<JsonElement>> GetPagesAsync(string endpoint) =>
-    (await GetJsonAsync(endpoint, paginate: true)).EnumerateArray().SelectMany(page => page.EnumerateArray());
+static async Task<IEnumerable<T>> GetPagesAsync<T>(string endpoint, JsonTypeInfo<T[][]> typeInfo) =>
+    (await GetJsonAsync(endpoint, typeInfo, paginate: true)).SelectMany(page => page);
 
-static async Task<JsonElement> GetJsonAsync(string endpoint, bool paginate = false)
-{
-    using var document = JsonDocument.Parse(await CallGitHubAsync(endpoint, paginate));
-    return document.RootElement.Clone();
-}
+static Task<T> GetJsonAsync<T>(string endpoint, JsonTypeInfo<T> typeInfo, bool paginate = false) where T : class =>
+    ReadApiResponseAsync(endpoint, data => Deserialize(data, typeInfo), paginate);
 
-static async Task<byte[]> CallGitHubAsync(string endpoint, bool paginate = false, string? payload = null)
+/// <summary>Parses a successful gh response; optionally caps the buffered bytes for untrusted downloads.</summary>
+static async Task<T> ReadApiResponseAsync<T>(string endpoint, Func<Stream, T> parse,
+    bool paginate = false, string? payload = null, int? maxResponseBytes = null)
 {
     var startInfo = new ProcessStartInfo("gh")
     {
+        UseShellExecute = false,
         RedirectStandardOutput = true,
         RedirectStandardInput = payload is not null,
     };
@@ -253,31 +248,75 @@ static async Task<byte[]> CallGitHubAsync(string endpoint, bool paginate = false
 
     using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start gh.");
     using var output = new MemoryStream();
-    var read = process.StandardOutput.BaseStream.CopyToAsync(output);
+    var read = BufferResponseAsync(process.StandardOutput.BaseStream, output, maxResponseBytes);
     if (payload is not null)
     {
         await process.StandardInput.WriteAsync(payload);
         process.StandardInput.Close();
     }
     await Task.WhenAll(read, process.WaitForExitAsync());
-    return process.ExitCode == 0 ? output.ToArray() : throw new InvalidOperationException($"gh API exited with {process.ExitCode}.");
+    if (process.ExitCode != 0)
+    {
+        throw new InvalidOperationException($"gh API exited with {process.ExitCode}.");
+    }
+
+    if (!await read)
+    {
+        Console.WriteLine("Ignoring an oversized formatting archive.");
+        return parse(Stream.Null);
+    }
+
+    output.Position = 0;
+    return parse(output);
 }
 
-record Hunk(int OldStart, int NewStart, List<string> Old, List<string> New);
-record Suggestion(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("side")] string Side,
-    [property: JsonPropertyName("line")] int Line,
-    [property: JsonPropertyName("body")] string Body,
-    [property: JsonPropertyName("start_line")] int? StartLine,
-    [property: JsonPropertyName("start_side")] string? StartSide);
+/// <summary>Drains stdout to avoid blocking gh while retaining at most the allowed number of bytes.</summary>
+static async Task<bool> BufferResponseAsync(Stream source, Stream destination, int? maxBytes)
+{
+    if (maxBytes is not { } limit)
+    {
+        await source.CopyToAsync(destination);
+        return true;
+    }
 
-record Review(
-    [property: JsonPropertyName("commit_id")] string CommitId,
-    [property: JsonPropertyName("event")] string Event,
-    [property: JsonPropertyName("body")] string Body,
-    [property: JsonPropertyName("comments")] Suggestion[] Comments);
+    var buffer = new byte[limit + 1];
+    var count = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false);
+    if (count > limit)
+    {
+        await source.CopyToAsync(Stream.Null);
+        return false;
+    }
 
-[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(Review))]
-partial class ReviewJsonContext : JsonSerializerContext;
+    await destination.WriteAsync(buffer.AsMemory(0, count));
+    return true;
+}
+
+record Hunk(int OldStart, int NewStart, List<string> OldLines, List<string> NewLines);
+record Suggestion(string Path, string Side, int Line, string Body, int? StartLine, string? StartSide);
+record ReviewSubmission(string CommitId, string Event, string Body, Suggestion[] Comments);
+record WorkflowRunEvent(WorkflowRun WorkflowRun);
+record WorkflowRun(long Id, int RunAttempt, string Event, string Conclusion, string Path,
+    string? HeadBranch = null, string? HeadSha = null, RunRepository? HeadRepository = null);
+record RunRepository(long Id, Account Owner);
+record Account(string Login);
+record ArtifactList(Artifact[] Artifacts);
+record Artifact(long Id, bool Expired, long SizeInBytes);
+record PullRequest(int Number, string State, PullHead Head);
+record PullHead(string Sha, string Ref, PullRepository? Repo = null);
+record PullRepository(long Id);
+record ExistingReview(Account? User = null, string? Body = null);
+record PullFile(string Filename, string? Patch = null);
+
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true)]
+[JsonSerializable(typeof(WorkflowRunEvent))]
+[JsonSerializable(typeof(ArtifactList))]
+[JsonSerializable(typeof(PullRequest))]
+[JsonSerializable(typeof(PullRequest[][]), TypeInfoPropertyName = "PullPages")]
+[JsonSerializable(typeof(ExistingReview[][]), TypeInfoPropertyName = "ReviewPages")]
+[JsonSerializable(typeof(PullFile[][]), TypeInfoPropertyName = "FilePages")]
+[JsonSerializable(typeof(ReviewSubmission))]
+partial class FormatSuggestionJsonContext : JsonSerializerContext;
