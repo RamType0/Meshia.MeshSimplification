@@ -12,6 +12,10 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         [ReadOnly]
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
+        [ReadOnly]
         public NativeBitArray VertexIsBorderEdgeBits;
         [ReadOnly]
         public NativeArray<int2> Edges;
@@ -19,6 +23,8 @@ namespace Meshia.MeshSimplification
         public NativeArray<uint> VertexBlendIndicesBuffer;
         [ReadOnly]
         public NativeArray<float> VertexBlendWeightBuffer;
+        [ReadOnly] public NativeReference<InputMeshCostScale> InputCostScale;
+        public bool ScaleAttributeCostsByMeshBounds;
         public float BoneWeightDifferenceCost;
 
         [ReadOnly]
@@ -32,12 +38,17 @@ namespace Meshia.MeshSimplification
             {
                 VertexPositionBuffer = VertexPositionBuffer,
                 VertexErrorQuadrics = VertexErrorQuadrics,
+                AppearanceQuadrics = AppearanceQuadrics,
+                AppearanceComponentCount = AppearanceComponentCount,
+                AppearanceCostWeights = AppearanceCostWeights,
+                AppearanceCostMultiplier = ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 PreserveBorderEdges = PreserveBorderEdges,
                 PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer,
-                BoneWeightDifferenceCost = BoneWeightDifferenceCost,
+                BoneWeightDifferenceCost = BoneWeightDifferenceCost *
+                    (ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f),
             };
             var edge = Edges[index];
             mergeFactory.TryComputeMerge(edge, out var merge);

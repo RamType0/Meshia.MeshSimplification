@@ -312,9 +312,10 @@ namespace Meshia.MeshSimplification.Tests
             return default;
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void SharedSeamCollapseInterpolatesEachSideUv(bool useBarycentric)
+        [TestCase(false, 0f)]
+        [TestCase(true, 0f)]
+        [TestCase(false, 1f)]
+        public void SharedSeamCollapseInterpolatesEachSideUv(bool useBarycentric, float uvWeight)
         {
             var source = new Mesh
             {
@@ -328,11 +329,14 @@ namespace Meshia.MeshSimplification.Tests
                     new Vector2(0, 0), new Vector2(2, 0), new Vector2(-1, 1), new Vector2(2, 1),
                     new Vector2(4, 0), new Vector2(6, 0), new Vector2(3, -1), new Vector2(6, -1),
                 },
+                colors = System.Array.ConvertAll(new[] { .2f, .2f, .2f, .2f, .8f, .8f, .8f, .8f },
+                    alpha => new Color(.1f, .3f, .5f, alpha)),
                 triangles = new[] { 0, 1, 2, 1, 3, 2, 5, 4, 6, 5, 6, 7, 0, 2, 6 },
                 bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity, Matrix4x4.identity },
                 boneWeights = System.Array.ConvertAll(new[] { 0, 0, 1, 2, 0, 0, 1, 2 },
                     bone => new BoneWeight { boneIndex0 = bone, weight0 = 1f }),
             };
+            source.SetUVs(7, System.Array.ConvertAll(source.uv, uv => new Vector4(uv.x, uv.y, 2f, 3f)));
             var destination = new Mesh();
             try
             {
@@ -340,6 +344,9 @@ namespace Meshia.MeshSimplification.Tests
                 options.StitchSeamEdges = true;
                 options.UseBarycentricCoordinateInterpolation = useBarycentric;
                 options.BoneWeightDifferenceCost = 100f;
+                options.UV0QuadricWeight = uvWeight;
+                options.UV7QuadricWeight = 2f * uvWeight;
+                options.ColorQuadricWeight = uvWeight;
                 var target = new MeshSimplificationTarget
                 {
                     Kind = MeshSimplificationTargetKind.AbsoluteTriangleCount,
@@ -352,16 +359,24 @@ namespace Meshia.MeshSimplification.Tests
                 var uvs = destination.uv;
                 var shared = AssertAndFindSingleSkinnedUvSeamPoint(destination);
                 var seamUvs = new List<Vector2>();
+                var extraUvs = new List<Vector4>();
+                destination.GetUVs(7, extraUvs);
+                var colors = destination.colors;
+                Assert.That(destination.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord7), Is.EqualTo(4));
                 for (int i = 0; i < positions.Length; ++i)
                 {
                     if (positions[i].Equals(shared))
                     {
                         seamUvs.Add(uvs[i]);
+                        Assert.That(extraUvs[i].x, Is.EqualTo(uvs[i].x).Within(1e-5f));
+                        Assert.That(extraUvs[i].z, Is.EqualTo(2f).Within(1e-5f));
+                        Assert.That(extraUvs[i].w, Is.EqualTo(3f).Within(1e-5f));
+                        Assert.That(colors[i].a, Is.EqualTo(uvs[i].x < 3f ? .2f : .8f).Within(1e-5f));
                     }
                 }
 
                 Assert.That(seamUvs.Count, Is.EqualTo(2));
-                float expectedX = useBarycentric ? shared.x : Mathf.Clamp(shared.x, 0f, 2f);
+                float expectedX = shared.x;
                 float minX = Mathf.Min(seamUvs[0].x, seamUvs[1].x);
                 Assert.That(minX, Is.EqualTo(expectedX).Within(1e-5f));
                 Assert.That(Mathf.Abs(seamUvs[0].x - seamUvs[1].x), Is.EqualTo(4f).Within(1e-5f));

@@ -270,6 +270,13 @@ namespace Meshia.MeshSimplification
 
             // Use the updated face references, but keep the old positions until all extrapolation is done.
             ExtrapolateSurvivingGeometryWedges(survivingWedges, wedgeReplacements, merge.Position);
+            if (!GeometryLocked.IsSet(survivingGeometryVertex))
+            {
+                foreach (int wedge in survivingWedges)
+                {
+                    WriteAppearance(wedge, merge.Position);
+                }
+            }
             UpdateSurvivingGeometryWedges(survivingGeometryVertex, survivingWedges, merge.Position);
             foreach (int wedge in wedgesWithRemovedReferences)
             {
@@ -280,7 +287,7 @@ namespace Meshia.MeshSimplification
             }
 
             UpdateMergedGeometryState(survivingGeometryVertex, absorbedGeometryVertex, merge.Position);
-            RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences);
+            RefreshGeometryCandidates(survivingGeometryVertex, wedgesWithRemovedReferences, survivingWedges);
         }
 
         /// <summary>Interpolates matched wedge attributes and shared bone weights before changing faces.</summary>
@@ -301,6 +308,11 @@ namespace Meshia.MeshSimplification
                     var replacementPair = wedgeReplacements[cornerIndex];
                     MergeVertexAttributeData(replacementPair.y, replacementPair.x, collapsePosition, geometryOwnsDeformation: true);
                 }
+            }
+            for (int cornerIndex = 0; cornerIndex < wedgeReplacements.Count; cornerIndex++)
+            {
+                var pair = wedgeReplacements[cornerIndex];
+                MergeAppearance(pair.y, pair.x);
             }
             // Update bone weights once at the shared vertex, then copy them to its wedges.
             bool needsBoneWeightInterpolation = canUpdateSurvivingAttributes && edgeLerpFactor > 0f;
@@ -563,7 +575,8 @@ namespace Meshia.MeshSimplification
         /// Invalidates old candidates for affected geometry vertices and enqueues a fresh candidate
         /// for each affected edge.
         /// </summary>
-        void RefreshGeometryCandidates(int survivingGeometryVertex, NativeHashSet<int> wedgesWithRemovedReferences)
+        void RefreshGeometryCandidates(int survivingGeometryVertex, NativeHashSet<int> wedgesWithRemovedReferences,
+            NativeHashSet<int> appearanceScratch)
         {
             using var affectedGeometryVertices = new NativeHashSet<int>(16, Allocator.Temp);
             using var neighborGeometryVertices = new NativeHashSet<int>(16, Allocator.Temp);
@@ -595,7 +608,7 @@ namespace Meshia.MeshSimplification
                     {
                         continue;
                     }
-                    mergeQueue.Enqueue(geometryVertex, neighborGeometryVertex);
+                    mergeQueue.Enqueue(geometryVertex, neighborGeometryVertex, appearanceScratch);
                 }
             }
         }

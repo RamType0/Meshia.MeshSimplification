@@ -4,22 +4,24 @@ namespace Meshia.MeshSimplification
 {
     struct ErrorQuadric
     {
-        public ErrorQuadric(Plane plane)
+        public ErrorQuadric(Plane plane) : this(plane.NormalAndDistance, 1f) { }
+
+        internal ErrorQuadric(float4 normalAndDistance, float weight)
         {
-            float4 normalAndDistance = plane.NormalAndDistance;
-            m0 = normalAndDistance.x * normalAndDistance.x;
-            m1 = normalAndDistance.x * normalAndDistance.y;
-            m2 = normalAndDistance.x * normalAndDistance.z;
-            m3 = normalAndDistance.x * normalAndDistance.w;
+            float4 weighted = normalAndDistance * weight;
+            m0 = weighted.x * normalAndDistance.x;
+            m1 = weighted.x * normalAndDistance.y;
+            m2 = weighted.x * normalAndDistance.z;
+            m3 = weighted.x * normalAndDistance.w;
 
-            m4 = normalAndDistance.y * normalAndDistance.y;
-            m5 = normalAndDistance.y * normalAndDistance.z;
-            m6 = normalAndDistance.y * normalAndDistance.w;
+            m4 = weighted.y * normalAndDistance.y;
+            m5 = weighted.y * normalAndDistance.z;
+            m6 = weighted.y * normalAndDistance.w;
 
-            m7 = normalAndDistance.z * normalAndDistance.z;
-            m8 = normalAndDistance.z * normalAndDistance.w;
+            m7 = weighted.z * normalAndDistance.z;
+            m8 = weighted.z * normalAndDistance.w;
 
-            m9 = normalAndDistance.w * normalAndDistance.w;
+            m9 = weighted.w * normalAndDistance.w;
 
         }
         float m0;
@@ -50,6 +52,20 @@ namespace Meshia.MeshSimplification
             m9 = left.m9 + right.m9
         };
 
+
+        public static ErrorQuadric operator *(ErrorQuadric quadric, float weight) => new()
+        {
+            m0 = quadric.m0 * weight,
+            m1 = quadric.m1 * weight,
+            m2 = quadric.m2 * weight,
+            m3 = quadric.m3 * weight,
+            m4 = quadric.m4 * weight,
+            m5 = quadric.m5 * weight,
+            m6 = quadric.m6 * weight,
+            m7 = quadric.m7 * weight,
+            m8 = quadric.m8 * weight,
+            m9 = quadric.m9 * weight,
+        };
 
         public readonly float SolveOptimalPosition(float3 positionX, float3 positionY, out float3 position)
         {

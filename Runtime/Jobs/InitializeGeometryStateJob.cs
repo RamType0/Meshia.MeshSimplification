@@ -23,6 +23,11 @@ namespace Meshia.MeshSimplification
         [ReadOnly] public NativeArray<uint> VertexBlendIndicesBuffer;
         [ReadOnly] public NativeArray<float> VertexBlendWeightBuffer;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        [ReadOnly]
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
+        [ReadOnly] public NativeReference<InputMeshCostScale> InputCostScale;
         public MeshSimplifierOptions Options;
 
         readonly MergeFactory MergeFactory => new()
@@ -30,11 +35,16 @@ namespace Meshia.MeshSimplification
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
+            AppearanceQuadrics = AppearanceQuadrics,
+            AppearanceComponentCount = AppearanceComponentCount,
+            AppearanceCostWeights = AppearanceCostWeights,
+            AppearanceCostMultiplier = Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
-            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost *
+                (Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f),
         };
 
         public void Execute()
@@ -70,6 +80,7 @@ namespace Meshia.MeshSimplification
                 Factory = MergeFactory,
             };
             using var neighbors = new NativeHashSet<int>(16, Allocator.Temp);
+            var appearanceScratch = queue.Factory.HasAppearanceCosts ? new NativeHashSet<int>(16, Allocator.Temp) : default;
             for (int vertex = 0; vertex < count; vertex++)
             {
                 if (GeometryParents[vertex] != vertex)
@@ -82,9 +93,13 @@ namespace Meshia.MeshSimplification
                 {
                     if (vertex < neighbor)
                     {
-                        queue.Enqueue(vertex, neighbor);
+                        queue.Enqueue(vertex, neighbor, appearanceScratch);
                     }
                 }
+            }
+            if (appearanceScratch.IsCreated)
+            {
+                appearanceScratch.Dispose();
             }
         }
 

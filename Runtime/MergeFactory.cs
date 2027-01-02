@@ -12,6 +12,25 @@ namespace Meshia.MeshSimplification
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
+        public float AppearanceCostMultiplier;
+
+        internal readonly bool HasAppearanceCosts
+        {
+            get
+            {
+                for (int component = 0; component < AppearanceComponentCount; component++)
+                {
+                    if (AppearanceCostWeights[component] > 0f)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
@@ -45,6 +64,7 @@ namespace Meshia.MeshSimplification
                     return false;
                 }
 
+                q = AddAppearanceError(q, vertices.x, vertices.y);
                 float vertexError;
                 if (preserveX || preserveY)
                 {
@@ -59,6 +79,26 @@ namespace Meshia.MeshSimplification
                 cost = vertexError + ComputeBoneWeightCost(vertices);
                 return true;
             }
+        }
+
+        /// <summary>Adds one output wedge’s cost. A negative second index means no incoming wedge.</summary>
+        internal readonly ErrorQuadric AddAppearanceError(ErrorQuadric quadric, int first, int second)
+        {
+            for (int component = 0; component < AppearanceComponentCount; component++)
+            {
+                float weight = AppearanceCostWeights[component] * AppearanceCostMultiplier;
+                if (!(weight > 0f) || !math.isfinite(weight))
+                {
+                    continue;
+                }
+                var combined = AppearanceQuadrics[first * AppearanceComponentCount + component];
+                if (second >= 0)
+                {
+                    combined += AppearanceQuadrics[second * AppearanceComponentCount + component];
+                }
+                quadric += combined.PositionError * weight;
+            }
+            return quadric;
         }
 
         internal bool TryComputeMerge(int2 edge, out VertexMerge merge)

@@ -18,7 +18,7 @@ namespace Meshia.MeshSimplification
         /// </summary>
         AbsoluteVertexCount,
         /// <summary>
-        /// The value is the max total error scaled by the original mesh's bounding box size and vertex count.
+        /// The value is the max summed collapse cost per original valid triangle, normalized by the squared mesh bounds diagonal.
         /// </summary>
         ScaledTotalError,
         /// <summary>

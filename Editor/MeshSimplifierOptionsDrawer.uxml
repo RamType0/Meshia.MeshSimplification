@@ -3,6 +3,16 @@
     <ui:Toggle label="Preserve Border Edges" binding-path="PreserveBorderEdges" />
     <ui:Toggle label="Stitch Seam Edges" binding-path="StitchSeamEdges" />
     <ui:FloatField label="Bone Weight Difference Cost" binding-path="BoneWeightDifferenceCost" />
+    <ui:FloatField label="UV0 Quadric Weight" binding-path="UV0QuadricWeight" />
+    <ui:FloatField label="UV1 Quadric Weight" binding-path="UV1QuadricWeight" />
+    <ui:FloatField label="UV2 Quadric Weight" binding-path="UV2QuadricWeight" />
+    <ui:FloatField label="UV3 Quadric Weight" binding-path="UV3QuadricWeight" />
+    <ui:FloatField label="UV4 Quadric Weight" binding-path="UV4QuadricWeight" />
+    <ui:FloatField label="UV5 Quadric Weight" binding-path="UV5QuadricWeight" />
+    <ui:FloatField label="UV6 Quadric Weight" binding-path="UV6QuadricWeight" />
+    <ui:FloatField label="UV7 Quadric Weight" binding-path="UV7QuadricWeight" />
+    <ui:FloatField label="Color Quadric Weight" binding-path="ColorQuadricWeight" />
+    <ui:Toggle label="Scale Attribute Costs by Mesh Bounds" binding-path="ScaleAttributeCostsByMeshBounds" />
     <ui:Toggle label="Use Barycentric Coordinate Interpolation" binding-path="UseBarycentricCoordinateInterpolation" />
     <ui:Slider label="Min Normal Dot" high-value="1" binding-path="MinNormalDot" low-value="-1" show-input-field="true" />
     <ui:Button text="Reset Options" parse-escape-sequences="true" display-tooltip-when-elided="true" name="ResetOptionsButton" enable-rich-text="false" />

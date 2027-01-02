@@ -5,7 +5,6 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
-using Unity.Mathematics.Geometry;
 using Unity.Profiling;
 using UnityEngine;
 namespace Meshia.MeshSimplification
@@ -44,10 +43,15 @@ namespace Meshia.MeshSimplification
         public NativeArray<int3> Triangles;
         public NativeArray<int> VertexVersions;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
+        public FixedList512Bytes<float> AppearanceCostWeights;
+        public FixedList64Bytes<int> AppearanceDimensions;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeParallelMultiHashMap<int, int> VertexMergeOpponentVertices;
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeMinPriorityQueue<VertexMerge> VertexMerges;
+        [ReadOnly] public NativeReference<InputMeshCostScale> InputCostScale;
         public MeshSimplifierOptions Options;
 
         public NativeBitArray DiscardedVertex;
@@ -68,11 +72,16 @@ namespace Meshia.MeshSimplification
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
+            AppearanceQuadrics = AppearanceQuadrics,
+            AppearanceComponentCount = AppearanceComponentCount,
+            AppearanceCostWeights = AppearanceCostWeights,
+            AppearanceCostMultiplier = Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
-            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost *
+                (Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f),
         };
 
         public void Execute()
@@ -125,31 +134,7 @@ namespace Meshia.MeshSimplification
                         var maxTotalError = SimplificationTarget.Value;
                         if (SimplificationTarget.Kind == MeshSimplificationTargetKind.ScaledTotalError)
                         {
-                            var vertexPositions = Mesh.GetVertexPositions();
-
-                            MinMaxAABB bounds = new()
-                            {
-                                Max = float.NegativeInfinity,
-                                Min = float.PositiveInfinity,
-                            };
-
-                            for (int vertexIndex = 0; vertexIndex < vertexPositions.Length; vertexIndex++)
-                            {
-                                if (DiscardedVertex.IsSet(vertexIndex))
-                                {
-                                    continue;
-                                }
-                                bounds.Encapsulate(vertexPositions[vertexIndex]);
-                            }
-
-                            if (!bounds.IsValid)
-                            {
-                                return;
-                            }
-
-                            var boundsScale = math.lengthsq(bounds.Extents);
-                            var vertexCountScale = Mesh.vertexCount;
-                            maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
+                            maxTotalError = InputCostScale.Value.ScaleErrorBudget(SimplificationTarget.Value);
                         }
 
                         if (HasGeometryState)
@@ -345,6 +330,12 @@ namespace Meshia.MeshSimplification
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }
 
+                MergeAppearance(vertexA, vertexB);
+                if (!shouldPreserveVertexA && !shouldPreserveVertexB)
+                {
+                    WriteAppearance(vertexA, merge.Position);
+                }
+
                 VertexIsBorderEdgeBits.Set(vertexA, containsBorderEdge);
                 VertexIsBorderEdgeBits.Set(vertexB, containsBorderEdge);
 
@@ -514,6 +505,59 @@ namespace Meshia.MeshSimplification
         {
             return ref Triangles.ElementAt(triangleIndex);
         }
+        void MergeAppearance(int surviving, int absorbed)
+        {
+            for (int component = 0; component < AppearanceComponentCount; component++)
+            {
+                int index = surviving * AppearanceComponentCount + component;
+                AppearanceQuadrics[index] += AppearanceQuadrics[absorbed * AppearanceComponentCount + component];
+            }
+        }
+
+        void WriteAppearance(int wedge, float3 position)
+        {
+            if (AppearanceComponentCount == 0)
+            {
+                return;
+            }
+
+            int offset = wedge * AppearanceComponentCount;
+            for (int channel = 0; channel < AppearanceDimensions.Length; channel++)
+            {
+                int dimension = AppearanceDimensions[channel];
+                if (dimension == 0)
+                {
+                    continue;
+                }
+
+                var buffer = GetAppearanceBuffer(channel);
+                var value = buffer[wedge];
+                for (int component = 0; component < dimension; component++, offset++)
+                {
+                    var quadric = AppearanceQuadrics[offset];
+                    float prediction = quadric.Predict(position);
+                    if (quadric.Weight > 0f && math.isfinite(prediction))
+                    {
+                        value[component] = prediction;
+                    }
+                }
+                buffer[wedge] = value;
+            }
+        }
+
+        readonly NativeArray<float4> GetAppearanceBuffer(int channel) => channel switch
+        {
+            0 => VertexColorBuffer,
+            1 => VertexTexCoord0Buffer,
+            2 => VertexTexCoord1Buffer,
+            3 => VertexTexCoord2Buffer,
+            4 => VertexTexCoord3Buffer,
+            5 => VertexTexCoord4Buffer,
+            6 => VertexTexCoord5Buffer,
+            7 => VertexTexCoord6Buffer,
+            _ => VertexTexCoord7Buffer,
+        };
+
         void MergeVertexAttributeData(int vertexA, int vertexB, float3 mergePosition, bool geometryOwnsDeformation = false)
         {
             using (ProfilerMarkers.MergeVertexAttributeData.Auto())
@@ -579,16 +623,6 @@ namespace Meshia.MeshSimplification
         {
             MergeDirectionVertexAttribute(VertexNormalBuffer, vertexA, vertexB, lerpFactor);
             MergeDirectionVertexAttribute(VertexTangentBuffer, vertexA, vertexB, lerpFactor);
-
-            MergeVectorVertexAttribute(VertexColorBuffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord0Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord1Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord2Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord3Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord4Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord5Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord6Buffer, vertexA, vertexB, lerpFactor);
-            MergeVectorVertexAttribute(VertexTexCoord7Buffer, vertexA, vertexB, lerpFactor);
         }
 
         void MergeTriangleAttributes(int3 triangle, int vertexA, float3 barycentricCoordinate)
@@ -596,15 +630,6 @@ namespace Meshia.MeshSimplification
             MergeDirectionVertexAttribute(VertexNormalBuffer, triangle, vertexA, barycentricCoordinate);
             MergeDirectionVertexAttribute(VertexTangentBuffer, triangle, vertexA, barycentricCoordinate);
 
-            MergeVectorVertexAttribute(VertexColorBuffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord0Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord1Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord2Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord3Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord4Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord5Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord6Buffer, triangle, vertexA, barycentricCoordinate);
-            MergeVectorVertexAttribute(VertexTexCoord7Buffer, triangle, vertexA, barycentricCoordinate);
             MergeBlendShapes(triangle, vertexA, barycentricCoordinate);
         }
 
@@ -644,20 +669,6 @@ namespace Meshia.MeshSimplification
             return new(x, y, z);
         }
 
-        static void MergeVectorVertexAttribute(Span<float4> vertexAttributeData, int vertexA, int vertexB, float lerpFactor)
-        {
-            if (!vertexAttributeData.IsEmpty)
-            {
-                vertexAttributeData[vertexA] = math.lerp(vertexAttributeData[vertexA], vertexAttributeData[vertexB], lerpFactor);
-            }
-        }
-        static void MergeVectorVertexAttribute(Span<float4> vertexAttributeData, int3 triangle, int destinationVertex, float3 barycentricCoordinate)
-        {
-            if (!vertexAttributeData.IsEmpty)
-            {
-                vertexAttributeData[destinationVertex] = vertexAttributeData[triangle.x] * barycentricCoordinate.x + vertexAttributeData[triangle.y] * barycentricCoordinate.y + vertexAttributeData[triangle.z] * barycentricCoordinate.z;
-            }
-        }
         static void MergeDirectionVertexAttribute(Span<float4> vertexAttributeData, int vertexA, int vertexB, float lerpFactor)
         {
             if (!vertexAttributeData.IsEmpty)
