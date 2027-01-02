@@ -86,6 +86,13 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: dotnet run --file "$GITHUB_WORKSPACE/.github/scripts/BuildDocs.cs"
 
+      - name: Upload full DocFX logs
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v4
+        with:
+          name: docfx-logs
+          path: ${{ runner.temp }}/docfx-logs
+
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request'
         with:

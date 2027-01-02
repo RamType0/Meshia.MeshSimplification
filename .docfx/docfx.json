@@ -6,7 +6,8 @@
         {
           "src": "../",
           "files": [
-            "Runtime/**/*.cs"
+            "Runtime/**/*.cs",
+            "Editor/**/*.cs"
           ],
           "exclude":[
             "Runtime/Tests/**/*.cs"

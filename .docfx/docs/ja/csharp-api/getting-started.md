@@ -22,6 +22,10 @@ MeshSimplifier.Simplify(originalMesh, target, options, simplifiedMesh);
 
 ```
 
+## Unity Editor 専用API
+
+Editor スクリプトから `Mesh.isReadable == false` のメッシュを軽量化するには、[`EditorMeshSimplifier`](~/api/Meshia.MeshSimplification.Editor.EditorMeshSimplifier.html) を使います。同期の `Simplify`、非同期の `SimplifyAsync`、一括処理の `SimplifyBatch` が使えます。プレイヤービルドでは `MeshSimplifier` と読み取り可能なメッシュを使ってください。
+
 ## ステートフルAPI
 
 複数フレームをまたいで非同期で処理を行う場合、`Allocator.Persistent`を使用してください。
