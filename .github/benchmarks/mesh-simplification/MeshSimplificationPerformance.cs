@@ -39,6 +39,8 @@ namespace Meshia.MeshSimplification.Performance
             public int targetTriangles;
             public int actualTriangles;
             public double[] milliseconds;
+            public double surfaceRms;
+            public double sampledSurfaceMax;
         }
 
         [Test]
@@ -131,6 +133,7 @@ namespace Meshia.MeshSimplification.Performance
                         Assert.That(outputCounts, Is.EqualTo(firstOutputCounts));
                     });
                 Assert.That(measurement.actualTriangles, Is.LessThan(measurement.inputTriangles));
+                RecordSurfaceError(measurement, sources, destinations);
                 return measurement;
             }
             finally
@@ -173,6 +176,7 @@ namespace Meshia.MeshSimplification.Performance
                         }
                         Assert.That(actualTriangles, Is.EqualTo(measurement.actualTriangles));
                     });
+                RecordSurfaceError(measurement, new[] { source }, new[] { destination });
                 return measurement;
             }
             finally
@@ -197,6 +201,13 @@ namespace Meshia.MeshSimplification.Performance
                     measurement.milliseconds[sampleIndex] = elapsed * 1000.0 / Stopwatch.Frequency;
                 }
             }
+        }
+
+        private static void RecordSurfaceError(Measurement measurement, Mesh[] sources, Mesh[] destinations)
+        {
+            var error = MeshSurfaceErrorMeasurer.MeasureBatch(sources, destinations);
+            measurement.surfaceRms = error.Rms;
+            measurement.sampledSurfaceMax = error.SampledMax;
         }
 
         private static MeshSimplificationTarget CreateTarget(int inputTriangles)

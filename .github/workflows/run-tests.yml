@@ -25,55 +25,12 @@ on:
 
 jobs:
  verify-fork-review:
-   if: >-
-     github.event_name == 'workflow_run' &&
-     github.event.workflow_run.event == 'pull_request_review' &&
-     github.event.workflow_run.conclusion == 'success' &&
-     github.event.workflow_run.path == '.github/workflows/fork-review.yml'
-   runs-on: ubuntu-latest
+   if: github.event_name == 'workflow_run'
+   uses: ./.github/workflows/verify-fork-review.yml
    permissions:
      actions: read
      contents: read
      pull-requests: read
-   outputs:
-     outcome: ${{ steps.verify.outputs.outcome }}
-     commit: ${{ steps.verify.outputs.commit }}
-     repository: ${{ steps.verify.outputs.repository }}
-   steps:
-     - uses: actions/checkout@v7.0.1
-       with:
-         ref: ${{ github.sha }}
-         persist-credentials: false
-     - uses: actions/setup-dotnet@v6.1.0
-       with:
-         dotnet-version: 10.0.x
-     - name: Verify maintainer approval for current fork head
-       id: verify
-       env:
-         GH_TOKEN: ${{ github.token }}
-         SIGNAL_RUN: ${{ github.event.workflow_run.id }}
-         SIGNAL_CREATED_AT: ${{ github.event.workflow_run.created_at }}
-         REVIEWER_ID: ${{ github.event.workflow_run.actor.id }}
-         BASE_REPO_ID: ${{ github.event.repository.id }}
-         SIGNAL_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-       run: dotnet run --file .github/scripts/VerifyForkReview.cs
-     - name: Validate approval verification outputs
-       env:
-         OUTCOME: ${{ steps.verify.outputs.outcome }}
-         COMMIT: ${{ steps.verify.outputs.commit }}
-         REPOSITORY: ${{ steps.verify.outputs.repository }}
-       run: |
-         case "$OUTCOME" in
-           already-merged)
-             [[ -z "$COMMIT" && -z "$REPOSITORY" ]] && exit 0
-             ;;
-           run)
-             [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && exit 0
-             ;;
-         esac
-         echo "::error::Missing or invalid approval verification outputs."
-         exit 1
 
  # The Actions run belongs to the base branch. Link it from the reviewed fork SHA
  # before resolving versions or starting the Unity matrix.

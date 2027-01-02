@@ -67,8 +67,13 @@ try
         throw new InvalidDataException("Approved fork PR is not open.");
     }
 
+    if (pull.Base.Sha is not { } baseCommit || !Regex.IsMatch(baseCommit, @"\A[0-9a-f]{40}\z"))
+    {
+        throw new InvalidDataException("Missing or invalid base commit for the approved fork PR.");
+    }
+
     await File.AppendAllLinesAsync(RequireEnvironment("GITHUB_OUTPUT"),
-        ["outcome=run", $"commit={sha}", $"repository={sourceRepository}"]);
+        ["outcome=run", $"commit={sha}", $"repository={sourceRepository}", $"base-commit={baseCommit}", $"pull-number={pullNumber}"]);
     return 0;
 }
 catch (Exception error)
@@ -138,7 +143,7 @@ internal sealed record Reviewer(long Id, string Login);
 internal sealed record Review(long Id, Reviewer? User, string State, DateTimeOffset? SubmittedAt = null, string? CommitId = null);
 internal sealed record ReviewerAccess(Account User, string Permission);
 internal sealed record PullRequest(string State, bool Merged, bool Draft, Account User, BaseBranch Base, HeadBranch Head);
-internal sealed record BaseBranch(string Ref, RepositoryId Repo);
+internal sealed record BaseBranch(string Ref, RepositoryId Repo, string? Sha = null);
 internal sealed record HeadBranch(string Sha, ForkRepository? Repo);
 internal sealed record RepositoryId(long Id);
 internal sealed record ForkRepository(long Id, string FullName);
