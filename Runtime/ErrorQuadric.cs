@@ -4,22 +4,24 @@ namespace Meshia.MeshSimplification
 {
     struct ErrorQuadric
     {
-        public ErrorQuadric(Plane plane)
+        public ErrorQuadric(Plane plane) : this(plane.NormalAndDistance, 1f) { }
+
+        internal ErrorQuadric(float4 normalAndDistance, float weight)
         {
-            float4 normalAndDistance = plane.NormalAndDistance;
-            m0 = normalAndDistance.x * normalAndDistance.x;
-            m1 = normalAndDistance.x * normalAndDistance.y;
-            m2 = normalAndDistance.x * normalAndDistance.z;
-            m3 = normalAndDistance.x * normalAndDistance.w;
+            float4 weighted = normalAndDistance * weight;
+            m0 = weighted.x * normalAndDistance.x;
+            m1 = weighted.x * normalAndDistance.y;
+            m2 = weighted.x * normalAndDistance.z;
+            m3 = weighted.x * normalAndDistance.w;
 
-            m4 = normalAndDistance.y * normalAndDistance.y;
-            m5 = normalAndDistance.y * normalAndDistance.z;
-            m6 = normalAndDistance.y * normalAndDistance.w;
+            m4 = weighted.y * normalAndDistance.y;
+            m5 = weighted.y * normalAndDistance.z;
+            m6 = weighted.y * normalAndDistance.w;
 
-            m7 = normalAndDistance.z * normalAndDistance.z;
-            m8 = normalAndDistance.z * normalAndDistance.w;
+            m7 = weighted.z * normalAndDistance.z;
+            m8 = weighted.z * normalAndDistance.w;
 
-            m9 = normalAndDistance.w * normalAndDistance.w;
+            m9 = weighted.w * normalAndDistance.w;
 
         }
         float m0;

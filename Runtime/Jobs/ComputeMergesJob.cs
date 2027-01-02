@@ -12,6 +12,9 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
         [ReadOnly]
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
+        [ReadOnly]
         public NativeBitArray VertexIsBorderEdgeBits;
         [ReadOnly]
         public NativeArray<int2> Edges;
@@ -32,6 +35,8 @@ namespace Meshia.MeshSimplification
             {
                 VertexPositionBuffer = VertexPositionBuffer,
                 VertexErrorQuadrics = VertexErrorQuadrics,
+                AppearanceQuadrics = AppearanceQuadrics,
+                AppearanceComponentCount = AppearanceComponentCount,
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
                 PreserveBorderEdges = PreserveBorderEdges,
                 PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,

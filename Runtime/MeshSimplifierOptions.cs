@@ -40,6 +40,12 @@ namespace Meshia.MeshSimplification
         /// </summary>
         [Tooltip("If you find that the texture is distorted, try toggling this option.")]
         public bool UseBarycentricCoordinateInterpolation;
+        /// <summary>Squared UV error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float UVQuadricWeight;
+        /// <summary>Squared vertex color error multiplier per component, in geometry cost units. Zero disables it.</summary>
+        [Min(0)]
+        public float ColorQuadricWeight;
         [Range(-1, 1)]
         public float MinNormalDot;
         public readonly override bool Equals(object obj)
@@ -58,7 +64,8 @@ namespace Meshia.MeshSimplification
 
         public readonly override int GetHashCode()
         {
-            return HashCode.Combine(PreserveBorderEdges, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges);
+            return HashCode.Combine(PreserveBorderEdges, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges,
+                UseBarycentricCoordinateInterpolation, UVQuadricWeight, ColorQuadricWeight);
         }
 
         public static bool operator ==(MeshSimplifierOptions left, MeshSimplifierOptions right)

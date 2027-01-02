@@ -23,6 +23,9 @@ namespace Meshia.MeshSimplification
         [ReadOnly] public NativeArray<uint> VertexBlendIndicesBuffer;
         [ReadOnly] public NativeArray<float> VertexBlendWeightBuffer;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        [ReadOnly]
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
         public MeshSimplifierOptions Options;
 
         readonly MergeFactory MergeFactory => new()
@@ -30,6 +33,8 @@ namespace Meshia.MeshSimplification
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
+            AppearanceQuadrics = AppearanceQuadrics,
+            AppearanceComponentCount = AppearanceComponentCount,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,

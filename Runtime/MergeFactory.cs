@@ -12,6 +12,8 @@ namespace Meshia.MeshSimplification
         public NativeArray<float> VertexBlendWeightBuffer;
         public float BoneWeightDifferenceCost;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeBitArray PreserveBorderEdgesBoneIndices;
         public bool PreserveBorderEdges;
@@ -45,6 +47,7 @@ namespace Meshia.MeshSimplification
                     return false;
                 }
 
+                q = AddAppearanceError(q, vertices.x, vertices.y);
                 float vertexError;
                 if (preserveX || preserveY)
                 {
@@ -59,6 +62,17 @@ namespace Meshia.MeshSimplification
                 cost = vertexError + ComputeBoneWeightCost(vertices);
                 return true;
             }
+        }
+
+        internal readonly ErrorQuadric AddAppearanceError(ErrorQuadric quadric, int first, int second)
+        {
+            for (int component = 0; component < AppearanceComponentCount; component++)
+            {
+                var combined = AppearanceQuadrics[first * AppearanceComponentCount + component] +
+                    AppearanceQuadrics[second * AppearanceComponentCount + component];
+                quadric += combined.PositionError;
+            }
+            return quadric;
         }
 
         internal bool TryComputeMerge(int2 edge, out VertexMerge merge)

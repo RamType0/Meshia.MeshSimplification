@@ -40,3 +40,15 @@ msgstr ""
 
 msgid "locale:en"
 msgstr "English"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UVQuadricWeight.label"
+msgstr "UV Quadric Weight"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UVQuadricWeight.tooltip"
+msgstr "Weight per UV component in the collapse cost. Zero keeps the existing interpolation."
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.label"
+msgstr "Color Quadric Weight"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.tooltip"
+msgstr "Weight per vertex color component in the collapse cost. Zero keeps the existing interpolation."

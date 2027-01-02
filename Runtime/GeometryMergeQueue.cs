@@ -316,6 +316,15 @@ namespace Meshia.MeshSimplification
 
             var combinedQuadric = Factory.VertexErrorQuadrics[survivingGeometryVertex] +
                 Factory.VertexErrorQuadrics[absorbedGeometryVertex];
+            if (Factory.AppearanceComponentCount != 0)
+            {
+                var pairs = new WedgeMatcher(Triangles.AsReadOnlySpan(), GeometryParents.AsArray().AsReadOnlySpan(),
+                    GeometryFaces.AsReadOnly()).FindWedgeReplacements(survivingGeometryVertex, absorbedGeometryVertex);
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    combinedQuadric = Factory.AddAppearanceError(combinedQuadric, pairs[i].y, pairs[i].x);
+                }
+            }
             var collapsePosition = Factory.VertexPositionBuffer[survivingGeometryVertex];
             float quadricError = GeometryLocked.IsSet(survivingGeometryVertex)
                 ? combinedQuadric.ComputeError(collapsePosition)

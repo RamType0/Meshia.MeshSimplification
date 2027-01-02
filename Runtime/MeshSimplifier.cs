@@ -39,6 +39,9 @@ namespace Meshia.MeshSimplification
         NativeList<uint> VertexContainingSubMeshIndices;
 
         NativeList<ErrorQuadric> VertexErrorQuadrics;
+        NativeList<AppearanceQuadric> AppearanceQuadrics;
+        FixedList64Bytes<int> AppearanceDimensions;
+        int AppearanceComponentCount;
 
         NativeList<int> VertexVersions;
 
@@ -425,6 +428,9 @@ namespace Meshia.MeshSimplification
             VertexContainingSubMeshIndices = new(allocator);
 
             VertexErrorQuadrics = new(allocator);
+            AppearanceQuadrics = new(allocator);
+            AppearanceDimensions = default;
+            AppearanceComponentCount = 0;
 
 
             VertexVersions = new(allocator);
@@ -535,7 +541,14 @@ namespace Meshia.MeshSimplification
 
             triangleErrorQuadrics.Dispose(constructVertexErrorQuadrics);
 
-            var constructVertexMerges = ScheduleInitializeVertexMerges(undirectedEdges, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, constructVertexErrorQuadrics, classifyBoundaries, collectUndirectedEdges);
+            var constructAppearanceQuadrics = ScheduleAppearanceQuadrics(meshData, stackalloc[]
+            {
+                constructVertexPositionBuffer, constructTriangles, constructVertexContainingTrianglesAndTriangleDiscardedBits,
+                constructVertexColorBuffer, constructVertexTexcoord0Buffer, constructVertexTexcoord1Buffer,
+                constructVertexTexcoord2Buffer, constructVertexTexcoord3Buffer, constructVertexTexcoord4Buffer,
+                constructVertexTexcoord5Buffer, constructVertexTexcoord6Buffer, constructVertexTexcoord7Buffer,
+            }.CombineDependencies());
+            var constructVertexMerges = ScheduleInitializeVertexMerges(undirectedEdges, preserveBorderEdgesBoneIndices, constructVertexPositionBuffer, constructVertexBlendWeightBuffer, constructVertexBlendIndicesBuffer, JobHandle.CombineDependencies(constructVertexErrorQuadrics, constructAppearanceQuadrics), classifyBoundaries, collectUndirectedEdges);
 
             undirectedEdges.Dispose(constructVertexMerges);
 
@@ -554,6 +567,8 @@ namespace Meshia.MeshSimplification
                 VertexBlendIndicesBuffer = VertexBlendIndicesBuffer.AsDeferredJobArray(),
                 VertexBlendWeightBuffer = VertexBlendWeightBuffer.AsDeferredJobArray(),
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
+                AppearanceQuadrics = AppearanceQuadrics.AsDeferredJobArray(),
+                AppearanceComponentCount = AppearanceComponentCount,
                 PreserveBorderEdgesBoneIndices = preserveBorderEdgesBoneIndices,
                 VertexMerges = VertexMerges,
                 Options = options,
@@ -660,6 +675,9 @@ namespace Meshia.MeshSimplification
                 TriangleNormals = TriangleNormals.AsDeferredJobArray(),
                 VertexContainingTriangles = VertexContainingTriangles,
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
+                AppearanceQuadrics = AppearanceQuadrics.AsDeferredJobArray(),
+                AppearanceComponentCount = AppearanceComponentCount,
+                AppearanceDimensions = AppearanceDimensions,
                 VertexMergeOpponentVertices = VertexMergeOpponentVertices,
                 DiscardedTriangle = TriangleIsDiscardedBits,
                 DiscardedVertex = VertexIsDiscardedBits,
@@ -745,6 +763,7 @@ namespace Meshia.MeshSimplification
                 VertexContainingSubMeshIndices.Dispose(inputDeps),
 
                 VertexErrorQuadrics.Dispose(inputDeps),
+                AppearanceQuadrics.Dispose(inputDeps),
                 VertexVersions.Dispose(inputDeps),
                 Triangles.Dispose(inputDeps),
                 TriangleNormals.Dispose(inputDeps),
@@ -786,6 +805,7 @@ namespace Meshia.MeshSimplification
             VertexContainingSubMeshIndices.Dispose();
 
             VertexErrorQuadrics.Dispose();
+            AppearanceQuadrics.Dispose();
             VertexVersions.Dispose();
             Triangles.Dispose();
             TriangleNormals.Dispose();
@@ -1040,6 +1060,55 @@ namespace Meshia.MeshSimplification
 
             return computeVertexErrorQuadricsJob;
         }
+        JobHandle ScheduleAppearanceQuadrics(Mesh.MeshData meshData, JobHandle dependency)
+        {
+            float uvWeight = Options.UVQuadricWeight;
+            float colorWeight = Options.ColorQuadricWeight;
+            AppearanceDimensions = default;
+            AppearanceComponentCount = 0;
+            for (int channel = 0; channel < 9; channel++)
+            {
+                var attribute = channel == 0 ? VertexAttribute.Color : (VertexAttribute)((int)VertexAttribute.TexCoord0 + channel - 1);
+                float weight = channel == 0 ? colorWeight : uvWeight;
+                int dimension = weight > 0f && math.isfinite(weight) && meshData.HasVertexAttribute(attribute)
+                    ? meshData.GetVertexAttributeDimension(attribute)
+                    : 0;
+                AppearanceDimensions.Add(dimension);
+                AppearanceComponentCount += dimension;
+            }
+
+            var resize = new ResizeAppearanceQuadricsJob
+            {
+                Quadrics = AppearanceQuadrics,
+                Length = checked(meshData.vertexCount * AppearanceComponentCount),
+            }.Schedule(dependency);
+            if (AppearanceComponentCount == 0)
+            {
+                return resize;
+            }
+
+            return new ComputeAppearanceQuadricsJob
+            {
+                Positions = VertexPositionBuffer.AsDeferredJobArray(),
+                Triangles = Triangles.AsDeferredJobArray(),
+                VertexTriangles = VertexContainingTriangles,
+                Quadrics = AppearanceQuadrics.AsDeferredJobArray(),
+                Dimensions = AppearanceDimensions,
+                ComponentCount = AppearanceComponentCount,
+                ColorWeight = colorWeight,
+                UVWeight = uvWeight,
+                Color = VertexColorBuffer.AsDeferredJobArray(),
+                UV0 = VertexTexCoord0Buffer.AsDeferredJobArray(),
+                UV1 = VertexTexCoord1Buffer.AsDeferredJobArray(),
+                UV2 = VertexTexCoord2Buffer.AsDeferredJobArray(),
+                UV3 = VertexTexCoord3Buffer.AsDeferredJobArray(),
+                UV4 = VertexTexCoord4Buffer.AsDeferredJobArray(),
+                UV5 = VertexTexCoord5Buffer.AsDeferredJobArray(),
+                UV6 = VertexTexCoord6Buffer.AsDeferredJobArray(),
+                UV7 = VertexTexCoord7Buffer.AsDeferredJobArray(),
+            }.Schedule(VertexPositionBuffer, JobsUtility.CacheLineSize, resize);
+        }
+
         JobHandle ScheduleInitializeVertexMerges(
             NativeList<int2> edges,
             NativeBitArray preserveBorderEdgesBoneIndices,
@@ -1062,6 +1131,8 @@ namespace Meshia.MeshSimplification
                 VertexPositionBuffer = VertexPositionBuffer.AsDeferredJobArray(),
                 VertexErrorQuadrics = VertexErrorQuadrics.AsDeferredJobArray(),
                 VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
+                AppearanceQuadrics = AppearanceQuadrics.AsDeferredJobArray(),
+                AppearanceComponentCount = AppearanceComponentCount,
                 Edges = edges.AsDeferredJobArray(),
                 UnorderedDirtyVertexMerges = unorderedDirtyVertexMerges.AsDeferredJobArray(),
 

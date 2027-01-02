@@ -44,6 +44,9 @@ namespace Meshia.MeshSimplification
         public NativeArray<int3> Triangles;
         public NativeArray<int> VertexVersions;
         public NativeArray<ErrorQuadric> VertexErrorQuadrics;
+        public NativeArray<AppearanceQuadric> AppearanceQuadrics;
+        public int AppearanceComponentCount;
+        public FixedList64Bytes<int> AppearanceDimensions;
         public NativeParallelMultiHashMap<int, int> VertexContainingTriangles;
         public NativeParallelMultiHashMap<int, int> VertexMergeOpponentVertices;
         public NativeBitArray VertexIsBorderEdgeBits;
@@ -68,6 +71,8 @@ namespace Meshia.MeshSimplification
             VertexPositionBuffer = VertexPositionBuffer,
             VertexBlendIndicesBuffer = VertexBlendIndicesBuffer,
             VertexErrorQuadrics = VertexErrorQuadrics,
+            AppearanceQuadrics = AppearanceQuadrics,
+            AppearanceComponentCount = AppearanceComponentCount,
             VertexIsBorderEdgeBits = VertexIsBorderEdgeBits,
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
@@ -345,6 +350,12 @@ namespace Meshia.MeshSimplification
                     MergeVertexAttributeData(vertexA, vertexB, merge.Position);
                 }
 
+                MergeAppearance(vertexA, vertexB);
+                if (!shouldPreserveVertexA && !shouldPreserveVertexB)
+                {
+                    WriteAppearance(vertexA, merge.Position);
+                }
+
                 VertexIsBorderEdgeBits.Set(vertexA, containsBorderEdge);
                 VertexIsBorderEdgeBits.Set(vertexB, containsBorderEdge);
 
@@ -514,6 +525,59 @@ namespace Meshia.MeshSimplification
         {
             return ref Triangles.ElementAt(triangleIndex);
         }
+        void MergeAppearance(int surviving, int absorbed)
+        {
+            for (int component = 0; component < AppearanceComponentCount; component++)
+            {
+                int index = surviving * AppearanceComponentCount + component;
+                AppearanceQuadrics[index] += AppearanceQuadrics[absorbed * AppearanceComponentCount + component];
+            }
+        }
+
+        void WriteAppearance(int wedge, float3 position)
+        {
+            if (AppearanceComponentCount == 0)
+            {
+                return;
+            }
+
+            int offset = wedge * AppearanceComponentCount;
+            for (int channel = 0; channel < AppearanceDimensions.Length; channel++)
+            {
+                int dimension = AppearanceDimensions[channel];
+                if (dimension == 0)
+                {
+                    continue;
+                }
+
+                var buffer = GetAppearanceBuffer(channel);
+                var value = buffer[wedge];
+                for (int component = 0; component < dimension; component++, offset++)
+                {
+                    var quadric = AppearanceQuadrics[offset];
+                    float prediction = quadric.Predict(position);
+                    if (quadric.Weight > 0f && math.isfinite(prediction))
+                    {
+                        value[component] = prediction;
+                    }
+                }
+                buffer[wedge] = value;
+            }
+        }
+
+        readonly NativeArray<float4> GetAppearanceBuffer(int channel) => channel switch
+        {
+            0 => VertexColorBuffer,
+            1 => VertexTexCoord0Buffer,
+            2 => VertexTexCoord1Buffer,
+            3 => VertexTexCoord2Buffer,
+            4 => VertexTexCoord3Buffer,
+            5 => VertexTexCoord4Buffer,
+            6 => VertexTexCoord5Buffer,
+            7 => VertexTexCoord6Buffer,
+            _ => VertexTexCoord7Buffer,
+        };
+
         void MergeVertexAttributeData(int vertexA, int vertexB, float3 mergePosition, bool geometryOwnsDeformation = false)
         {
             using (ProfilerMarkers.MergeVertexAttributeData.Auto())

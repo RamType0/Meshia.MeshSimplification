@@ -38,3 +38,15 @@ msgstr ""
 
 msgid "locale:ja"
 msgstr "日本語"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UVQuadricWeight.label"
+msgstr "UV の Quadric 重み"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.UVQuadricWeight.tooltip"
+msgstr "縮約コストでの UV 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.label"
+msgstr "頂点カラーの Quadric 重み"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.tooltip"
+msgstr "縮約コストでの頂点カラー 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
