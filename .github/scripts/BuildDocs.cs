@@ -1,19 +1,22 @@
 #:package AngleSharp@1.11.4
+#:package CliWrap@3.12.1
 
-using System.Diagnostics;
 using System.Formats.Tar;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using AngleSharp.Html.Parser;
+using CliWrap;
+using CliWrap.Buffered;
 
 var workspace = RequireEnvironment("GITHUB_WORKSPACE");
 var runnerTemp = RequireEnvironment("RUNNER_TEMP");
 var docfx = RequireEnvironment("DOCFX");
 var isPullRequest = RequireEnvironment("GITHUB_EVENT_NAME") == "pull_request";
-var mainCommit = ResolveCommit(workspace, "HEAD");
+var mainCommit = await ResolveCommitAsync(workspace, "HEAD");
 var channels = isPullRequest
     ? new Channel[] { new(".", "PR", mainCommit) }
-    : ResolvePublishChannels(workspace, runnerTemp, mainCommit);
+    : await ResolvePublishChannelsAsync(workspace, runnerTemp, mainCommit);
 
 var site = Path.Combine(runnerTemp, "docs-site");
 if (Path.Exists(site))
@@ -29,7 +32,7 @@ try
         Console.WriteLine($"Building {channel.Label}: {channel.Commit}");
         var source = staging.CreateSubdirectory(channel.Mount == "." ? "root" : channel.Mount);
         var archive = Path.Combine(source.FullName, "source.tar");
-        Run("git", workspace, false, "archive", "-o", archive, channel.Commit, ".docfx", "Runtime");
+        await Git(workspace, "archive", "-o", archive, channel.Commit, ".docfx", "Runtime").ExecuteAsync();
         TarFile.ExtractToDirectory(archive, source.FullName, overwriteFiles: false);
         var docs = Path.Combine(source.FullName, ".docfx");
         var manifest = channel.Mount == "." ? "../versions.json" : "../../versions.json";
@@ -38,7 +41,12 @@ try
             ConfigureVersionSelector(docs, manifest);
         }
 
-        Run(docfx, runnerTemp, false, Path.Combine(docs, "docfx.json"));
+        await Cli.Wrap(docfx)
+            .WithWorkingDirectory(runnerTemp)
+            .WithArguments([Path.Combine(docs, "docfx.json")])
+            .WithStandardOutputPipe(PipeTarget.ToDelegate(Console.Out.WriteLine))
+            .WithStandardErrorPipe(PipeTarget.ToDelegate(Console.Error.WriteLine))
+            .ExecuteAsync();
         var output = Path.Combine(docs, "_site");
         VerifySite(output);
         if (!isPullRequest && !File.ReadAllText(Path.Combine(output, "public", "main.js")).Contains(manifest, StringComparison.Ordinal))
@@ -51,12 +59,9 @@ try
 
     if (!isPullRequest)
     {
-        var versions = new JsonArray();
-        foreach (var channel in channels)
-        {
-            versions.Add((JsonNode)new JsonObject { ["label"] = channel.Label, ["url"] = $"{channel.Mount}/" });
-        }
-        File.WriteAllText(Path.Combine(site, "versions.json"), versions.ToJsonString() + "\n");
+        var versions = channels.Select(channel => new SiteVersion(channel.Label, $"{channel.Mount}/")).ToArray();
+        var manifestJson = JsonSerializer.Serialize(versions, DocsJsonContext.Default.SiteVersionArray);
+        File.WriteAllText(Path.Combine(site, "versions.json"), manifestJson + "\n");
     }
 }
 finally
@@ -64,37 +69,29 @@ finally
     staging.Delete(recursive: true);
 }
 
-static Channel[] ResolvePublishChannels(string workspace, string runnerTemp, string mainCommit)
+static async Task<Channel[]> ResolvePublishChannelsAsync(string workspace, string runnerTemp, string mainCommit)
 {
-    var stable = ReadTagName(File.ReadAllText(Path.Combine(runnerTemp, "latest-release.json")));
+    var stable = ReadRelease(File.ReadAllText(Path.Combine(runnerTemp, "latest-release.json")));
     var preview = File.ReadLines(Path.Combine(runnerTemp, "releases.jsonl"))
-        .Select(line =>
-        {
-            using var release = JsonDocument.Parse(line);
-            return (Tag: GetTagName(release.RootElement), PublishedAt: release.RootElement.GetProperty("published_at").GetDateTimeOffset());
-        })
-        .MaxBy(release => release.PublishedAt);
-    if (preview.Tag is null)
-    {
-        throw new InvalidDataException("No published prerelease found.");
-    }
+        .Select(ReadRelease)
+        .MaxBy(release => release.PublishedAt)
+        ?? throw new InvalidDataException("No published prerelease found.");
 
     return
     [
-        new(".", $"Release {stable}", ResolveCommit(workspace, $"refs/tags/{stable}")),
-        new("pre-release", $"Pre-release {preview.Tag}", ResolveCommit(workspace, $"refs/tags/{preview.Tag}")),
+        new(".", $"Release {stable.Tag}", await ResolveCommitAsync(workspace, $"refs/tags/{stable.Tag}")),
+        new("pre-release", $"Pre-release {preview.Tag}", await ResolveCommitAsync(workspace, $"refs/tags/{preview.Tag}")),
         new("main", "Main", mainCommit),
     ];
 }
 
-static string ReadTagName(string json)
+static GitHubRelease ReadRelease(string json)
 {
-    using var release = JsonDocument.Parse(json);
-    return GetTagName(release.RootElement);
+    var release = JsonSerializer.Deserialize(json, DocsJsonContext.Default.GitHubRelease);
+    return release is { Tag.Length: > 0 }
+        ? release
+        : throw new InvalidDataException("Release is missing its tag name.");
 }
-
-static string GetTagName(JsonElement release) => release.GetProperty("tag_name").GetString()
-    ?? throw new InvalidDataException("Release is missing its tag name.");
 
 /// <summary>Adds the selector template to an extracted copy, leaving the source revision unchanged.</summary>
 static void ConfigureVersionSelector(string docs, string manifest)
@@ -156,33 +153,30 @@ static void VerifySite(string site)
     }
 }
 
-static string ResolveCommit(string workspace, string reference) =>
-    Run("git", workspace, true, "rev-parse", "--verify", "--end-of-options", $"{reference}^{{commit}}").Trim();
-
-/// <summary>Inherits the console unless stdout is needed as a return value; fails on nonzero exit.</summary>
-static string Run(string executable, string workingDirectory, bool captureOutput, params string[] arguments)
+static async Task<string> ResolveCommitAsync(string workspace, string reference)
 {
-    var startInfo = new ProcessStartInfo(executable)
-    {
-        WorkingDirectory = workingDirectory,
-        RedirectStandardOutput = captureOutput,
-        UseShellExecute = false,
-    };
-    foreach (var argument in arguments)
-    {
-        startInfo.ArgumentList.Add(argument);
-    }
-    using var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Could not start {executable}");
-    var output = captureOutput ? process.StandardOutput.ReadToEnd() : "";
-    process.WaitForExit();
-    if (process.ExitCode != 0)
-    {
-        throw new InvalidOperationException($"{executable} exited with code {process.ExitCode}.");
-    }
-    return output;
+    var result = await Git(workspace, "rev-parse", "--verify", "--end-of-options", $"{reference}^{{commit}}")
+        .ExecuteBufferedAsync();
+    return result.StandardOutput.Trim();
 }
+
+static Command Git(string workspace, params string[] arguments) => Cli.Wrap("git")
+    .WithWorkingDirectory(workspace)
+    .WithArguments(arguments)
+    .WithStandardErrorPipe(PipeTarget.ToDelegate(Console.Error.WriteLine));
 
 static string RequireEnvironment(string name) => Environment.GetEnvironmentVariable(name)
     ?? throw new InvalidOperationException($"Missing environment variable: {name}");
 
 readonly record struct Channel(string Mount, string Label, string Commit);
+
+sealed record GitHubRelease(
+    [property: JsonPropertyName("tag_name")] string Tag,
+    [property: JsonPropertyName("published_at")] DateTimeOffset? PublishedAt);
+
+sealed record SiteVersion(string Label, string Url);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(GitHubRelease))]
+[JsonSerializable(typeof(SiteVersion[]))]
+partial class DocsJsonContext : JsonSerializerContext;
