@@ -57,7 +57,23 @@ var error = MeshSurfaceError.Measure(originalMesh, simplifiedMesh);
 // error.Rms, error.SampledMax
 ```
 
-Pass readable meshes in the same local coordinate system. The result is an area-weighted bidirectional RMS and a sampled maximum (not a guaranteed upper bound), in mesh-local units. Only triangle geometry is compared; transforms and deformation are not applied. For multiple pairs, pass two equally sized, nonempty lists in corresponding order.
+Pass readable meshes in the same local coordinate system. The result is an area-weighted bidirectional RMS and a sampled maximum (not a guaranteed upper bound), in mesh-local units. Only triangle geometry is compared; transforms and deformation are not applied. For multiple pairs, pass two equally sized, nonempty lists in corresponding order to `MeshSurfaceError.MeasureBatch`.
+
+The static methods complete their Burst jobs before returning. To chain the comparison with other jobs, pass a dependency to `ScheduleMeasure` and keep the mesh data and result alive until it completes. The result has `IsValid == false` if either input has no valid triangle surface.
+
+```csharp
+using Unity.Collections;
+using UnityEngine;
+using Meshia.MeshSimplification;
+
+using var source = Mesh.AcquireReadOnlyMeshData(originalMesh);
+using var destination = Mesh.AcquireReadOnlyMeshData(simplifiedMesh);
+using var result = new NativeReference<MeshSurfaceError.Measurement>(Allocator.TempJob);
+var evaluator = new MeshSurfaceError(Allocator.TempJob);
+var handle = evaluator.ScheduleMeasure(source[0], destination[0], result);
+evaluator.Dispose(handle).Complete();
+var measurement = result.Value;
+```
 
 ## 日本語
 
@@ -105,4 +121,6 @@ var error = MeshSurfaceError.Measure(originalMesh, simplifiedMesh);
 // error.Rms, error.SampledMax
 ```
 
-同じローカル座標系の読み取り可能なメッシュを渡します。結果は面積で重み付けした双方向RMSとサンプル最大誤差（真の最大値の上限ではありません）で、単位はメッシュのローカル座標と同じです。三角形の形状だけを比較し、Transformや変形は適用しません。複数ペアをまとめて計測する場合は、同じ件数の空でないリストを対応順に渡します。
+同じローカル座標系の読み取り可能なメッシュを渡します。結果は面積で重み付けした双方向RMSとサンプル最大誤差（真の最大値の上限ではありません）で、単位はメッシュのローカル座標と同じです。三角形の形状だけを比較し、Transformや変形は適用しません。複数ペアは `MeshSurfaceError.MeasureBatch` に、同じ件数の空でないリストを対応順に渡します。
+
+静的メソッドはBurstジョブの完了を待ってから返ります。他のジョブとつなぐなら `ScheduleMeasure` に依存ハンドルを渡し、完了までメッシュデータと結果領域を保持します。どちらかのメッシュに有効な三角形の表面がなければ、ジョブの結果は `IsValid == false` になります。

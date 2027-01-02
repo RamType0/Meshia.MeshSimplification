@@ -205,7 +205,7 @@ namespace Meshia.MeshSimplification.Performance
 
         private static void RecordSurfaceError(Measurement measurement, Mesh[] sources, Mesh[] destinations)
         {
-            var error = MeshSurfaceError.Measure(sources, destinations);
+            var error = MeshSurfaceError.MeasureBatch(sources, destinations);
             measurement.surfaceRms = error.Rms;
             measurement.sampledSurfaceMax = error.SampledMax;
         }

@@ -1,6 +1,8 @@
 using System;
 using NUnit.Framework;
+using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Meshia.MeshSimplification.Tests
@@ -34,7 +36,7 @@ namespace Meshia.MeshSimplification.Tests
             var shiftedLarge = CreateTriangle(2, 2);
             try
             {
-                var error = MeshSurfaceError.Measure(new[] { small, large }, new[] { small, shiftedLarge });
+                var error = MeshSurfaceError.MeasureBatch(new[] { small, large }, new[] { small, shiftedLarge });
                 Assert.That(error.Rms, Is.EqualTo(Math.Sqrt(16.0 / 5)).Within(1e-12));
                 Assert.That(error.SampledMax, Is.EqualTo(2).Within(1e-12));
             }
@@ -66,8 +68,8 @@ namespace Meshia.MeshSimplification.Tests
             var reduced = CreateTriangle(1, 0);
             try
             {
-                var forward = MeshSurfaceError.Measure(new[] { full }, new[] { reduced });
-                var reverse = MeshSurfaceError.Measure(new[] { reduced }, new[] { full });
+                var forward = MeshSurfaceError.MeasureBatch(new[] { full }, new[] { reduced });
+                var reverse = MeshSurfaceError.MeasureBatch(new[] { reduced }, new[] { full });
                 Assert.That(forward.Rms, Is.GreaterThan(0));
                 Assert.That(forward.Rms, Is.EqualTo(reverse.Rms).Within(1e-12));
                 Assert.That(forward.SampledMax, Is.EqualTo(Math.Sqrt(Math.Pow(23 + 2.0 / 3, 2) + 1.0 / 36)).Within(1e-12));
@@ -106,14 +108,72 @@ namespace Meshia.MeshSimplification.Tests
             try
             {
                 Assert.Throws<ArgumentNullException>(() => MeshSurfaceError.Measure(null, mesh));
-                Assert.Throws<ArgumentException>(() => MeshSurfaceError.Measure(Array.Empty<Mesh>(), Array.Empty<Mesh>()));
-                Assert.Throws<ArgumentException>(() => MeshSurfaceError.Measure(new[] { mesh }, Array.Empty<Mesh>()));
+                Assert.Throws<ArgumentException>(() => MeshSurfaceError.MeasureBatch(Array.Empty<Mesh>(), Array.Empty<Mesh>()));
+                Assert.Throws<ArgumentException>(() => MeshSurfaceError.MeasureBatch(new[] { mesh }, Array.Empty<Mesh>()));
                 Assert.Throws<ArgumentException>(() => MeshSurfaceError.Measure(mesh, empty));
             }
             finally
             {
                 Object.DestroyImmediate(mesh);
                 Object.DestroyImmediate(empty);
+            }
+        }
+
+        [Test]
+        public void ScheduledMeasurementsAllowChainedReuseAndDeferredDisposal()
+        {
+            var source = CreateTriangle(1, 0);
+            var destination = CreateTriangle(1, 2);
+            var empty = new Mesh();
+            try
+            {
+                using var sourceData = Mesh.AcquireReadOnlyMeshData(source);
+                using var destinationData = Mesh.AcquireReadOnlyMeshData(destination);
+                using var emptyData = Mesh.AcquireReadOnlyMeshData(empty);
+                using var invalid = new NativeReference<MeshSurfaceError.Measurement>(Allocator.TempJob);
+                using var valid = new NativeReference<MeshSurfaceError.Measurement>(Allocator.TempJob);
+
+                var evaluator = new MeshSurfaceError(Allocator.TempJob);
+                var first = evaluator.ScheduleMeasure(sourceData[0], emptyData[0], invalid);
+                var second = evaluator.ScheduleMeasure(sourceData[0], destinationData[0], valid, first);
+                evaluator.Dispose(second).Complete();
+
+                Assert.That(invalid.Value.IsValid, Is.False);
+                Assert.That(double.IsNaN(invalid.Value.Rms), Is.True);
+                Assert.That(valid.Value.IsValid, Is.True);
+                Assert.That(valid.Value.Rms, Is.EqualTo(2).Within(1e-12));
+                Assert.That(valid.Value.SampledMax, Is.EqualTo(2).Within(1e-12));
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(destination);
+                Object.DestroyImmediate(empty);
+            }
+        }
+
+        [Test]
+        public void SupportsBothIndexWidthsWithBaseVertexAndSkipsLines()
+        {
+            var source = CreateTriangle(1, 0);
+            var destination = new Mesh
+            {
+                indexFormat = IndexFormat.UInt32,
+                vertices = new[] { Vector3.one * 100, Vector3.zero, Vector3.right, Vector3.up },
+                subMeshCount = 2,
+            };
+            try
+            {
+                destination.SetIndices(new[] { 0, 1 }, MeshTopology.Lines, 0);
+                destination.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 1, calculateBounds: true, baseVertex: 1);
+                var error = MeshSurfaceError.Measure(source, destination);
+                Assert.That(error.Rms, Is.EqualTo(0).Within(1e-12));
+                Assert.That(error.SampledMax, Is.EqualTo(0).Within(1e-12));
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(destination);
             }
         }
 
