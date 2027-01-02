@@ -53,13 +53,15 @@ jobs:
             - com.vrchat.base
 
    steps:
-     - name: Require Unity license for approved fork tests
+     - name: Require Unity licensing inputs for approved fork tests
        if: ${{ !inputs.report-checks }}
        env:
          HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' }}
+         HAS_EMAIL: ${{ secrets.UNITY_EMAIL != '' }}
+         HAS_PASSWORD: ${{ secrets.UNITY_PASSWORD != '' }}
        run: |
-         if [[ "$HAS_LICENSE" != true ]]; then
-           echo "::error::Configure UNITY_LICENSE before running approved fork tests."
+         if [[ "$HAS_LICENSE" != true || "$HAS_EMAIL" != true || "$HAS_PASSWORD" != true ]]; then
+           echo "::error::Configure UNITY_LICENSE, UNITY_EMAIL, and UNITY_PASSWORD before running approved fork tests."
            exit 1
          fi
 

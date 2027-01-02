@@ -144,6 +144,9 @@ jobs:
      report-checks: false
    secrets:
      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+     # The reviewed fork code runs in GameCI; only approve commits trusted with these credentials.
+     UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+     UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
 
  # Keep the required status context distinct from all Actions job names.
  report-approved-fork:
