@@ -6,7 +6,7 @@ See [`.editorconfig`](../.editorconfig) for formatting and naming rules that can
 
 ## Automation and tooling
 
-Prefer C# for new automation and tooling logic, including scripts run by GitHub Actions. Use workflow YAML, existing actions, and short shell commands for orchestration and tool invocation. When a step needs custom logic beyond simple glue, put that logic in C# where practical rather than writing a substantial inline script.
+Prefer C# for new automation and tooling logic, including scripts run by GitHub Actions. Use C# rather than introducing Python or another language for custom logic when C# can reasonably do the job. Inline shell scripts are fine for coordinating steps and calling tools, even if they take several lines. Prefer C# based on what the script does, not how long it is.
 
 ## Naming
 
