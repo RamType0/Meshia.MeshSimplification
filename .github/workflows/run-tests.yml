@@ -75,12 +75,32 @@ jobs:
          echo "::error::Missing or invalid approval verification outputs."
          exit 1
 
- resolve-unity-versions:
+ # The Actions run belongs to the base branch. Link it from the reviewed fork SHA
+ # before resolving versions or starting the Unity matrix.
+ report-approved-fork-start:
+   name: Mark approved fork Unity tests as pending
    needs: verify-fork-review
+   if: github.event_name == 'workflow_run' && needs.verify-fork-review.outputs.outcome == 'run'
+   runs-on: ubuntu-latest
+   permissions:
+     statuses: write
+   steps:
+     - name: Link the active run on the exact fork commit
+       env:
+         GH_TOKEN: ${{ github.token }}
+         COMMIT: ${{ needs.verify-fork-review.outputs.commit }}
+       run: |
+         gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+           -f state=pending -f context="Unity Tests Required" \
+           -f description="Approved Unity CI is running" \
+           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+
+ resolve-unity-versions:
+   needs: [verify-fork-review, report-approved-fork-start]
    # Fork PRs cannot access the base repository's Unity settings and license.
    if: >-
      always() && !cancelled() &&
-     (github.event_name != 'workflow_run' || (needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.outcome == 'run')) &&
+     (github.event_name != 'workflow_run' || needs.report-approved-fork-start.result == 'success') &&
      (github.event_name != 'schedule' || !github.event.repository.fork) &&
      (github.event_name != 'pull_request' ||
        (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -151,8 +171,9 @@ jobs:
  # Keep the required status context distinct from all Actions job names.
  report-approved-fork:
    name: Publish Unity status for approved fork PR
-   needs: [verify-fork-review, approved-fork-test]
-   if: ${{ !cancelled() && needs.verify-fork-review.result == 'success' && needs.verify-fork-review.outputs.outcome == 'run' }}
+   needs: [verify-fork-review, report-approved-fork-start, resolve-unity-versions, approved-fork-test]
+   # Replace pending even if version resolution failed or the matrix was cancelled.
+   if: ${{ always() && needs.report-approved-fork-start.result == 'success' }}
    runs-on: ubuntu-latest
    permissions:
      statuses: write
@@ -162,9 +183,14 @@ jobs:
          GH_TOKEN: ${{ github.token }}
          COMMIT: ${{ needs.verify-fork-review.outputs.commit }}
          STATE: ${{ needs.approved-fork-test.result == 'success' && 'success' || 'failure' }}
+         DESCRIPTION: >-
+           ${{ needs.approved-fork-test.result == 'success' && 'Approved Unity tests passed' ||
+               (needs.resolve-unity-versions.result == 'cancelled' || needs.approved-fork-test.result == 'cancelled') && 'Approved Unity CI was cancelled' ||
+               'Approved Unity CI did not pass' }}
        run: |
          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
            -f state="$STATE" -f context="Unity Tests Required" \
+           -f description="$DESCRIPTION" \
            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
 
  unity-ci-result:
