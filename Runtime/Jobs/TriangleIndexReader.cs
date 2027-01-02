@@ -11,22 +11,27 @@ namespace Meshia.MeshSimplification
     {
         private readonly NativeArray<ushort> indices16;
         private readonly NativeArray<int> indices32;
-        private readonly bool shortIndices;
 
         public TriangleIndexReader(Mesh.MeshData mesh)
         {
-            shortIndices = mesh.indexFormat == IndexFormat.UInt16;
-            indices16 = shortIndices ? mesh.GetIndexData<ushort>() : default;
-            indices32 = mesh.indexFormat == IndexFormat.UInt32 ? mesh.GetIndexData<int>() : default;
-            if (!shortIndices && mesh.indexFormat != IndexFormat.UInt32)
+            switch (mesh.indexFormat)
             {
-                throw new NotSupportedException();
+                case IndexFormat.UInt16:
+                    indices16 = mesh.GetIndexData<ushort>();
+                    indices32 = default;
+                    break;
+                case IndexFormat.UInt32:
+                    indices16 = default;
+                    indices32 = mesh.GetIndexData<int>();
+                    break;
+                default:
+                    throw new NotSupportedException();
             }
         }
 
         public int3 Read(int indexStart, int baseVertex)
         {
-            var indices = shortIndices
+            var indices = indices16.IsCreated
                 ? new int3(indices16[indexStart], indices16[indexStart + 1], indices16[indexStart + 2])
                 : new int3(indices32[indexStart], indices32[indexStart + 1], indices32[indexStart + 2]);
             return indices + baseVertex;
