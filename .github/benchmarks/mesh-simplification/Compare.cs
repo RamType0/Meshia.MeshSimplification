@@ -56,8 +56,8 @@ string RenderComparison()
 
         Unity `{baseline.Unity}` · Burst `{baseline.Burst}` → `{candidate.Burst}` (enabled) · {WarmupCount} warmups and {SampleCount} timed samples per case.
 
-        | Workload | Input / target triangles | Output triangles (base → candidate) | Baseline median | Candidate median | Time change |
-        | --- | ---: | ---: | ---: | ---: | ---: |
+        | Workload | Input / target triangles | Output triangles (base → candidate) | Baseline median | Candidate median | Time change | Surface RMS (base → candidate) | Sampled surface max (base → candidate) |
+        | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
         """);
 
     foreach (string name in expectedCases)
@@ -80,13 +80,14 @@ string RenderComparison()
         }
 
         markdown.AppendLine(CultureInfo.InvariantCulture,
-            $"| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} |");
+            $"| `{name}` | {before.InputTriangles:N0} / {before.TargetTriangles:N0} | {before.ActualTriangles:N0} → {after.ActualTriangles:N0} | {baselineMedian:F3} ms | {candidateMedian:F3} ms | {delta} | {before.SurfaceRms:G5} → {after.SurfaceRms:G5} | {before.SampledSurfaceMax:G5} → {after.SampledSurfaceMax:G5} |");
     }
 
     var akane = baselineCases["akane-all-meshes"];
     markdown.AppendLine().AppendLine(CultureInfo.InvariantCulture,
         $"Akane: {akane.MeshCount} meshes · {akane.InputBlendShapes:N0} blend shapes.");
     markdown.AppendLine().AppendLine("Negative means faster. This report does not gate merges. Small differences may be runner noise.");
+    markdown.AppendLine().AppendLine("Surface errors are sampled in mesh-local units; lower is better. Compare them at similar output triangle counts.");
     markdown.Append(notes);
     return markdown.ToString();
 }
@@ -122,6 +123,12 @@ string RenderComparison()
         {
             throw new InvalidDataException($"{path}: invalid samples for {measurement.Name}");
         }
+        if (!double.IsFinite(measurement.SurfaceRms) || measurement.SurfaceRms < 0 ||
+            !double.IsFinite(measurement.SampledSurfaceMax) || measurement.SampledSurfaceMax < 0 ||
+            measurement.SurfaceRms > measurement.SampledSurfaceMax * (1 + 1e-12))
+        {
+            throw new InvalidDataException($"{path}: invalid surface errors for {measurement.Name}");
+        }
         if (measurement.ActualTriangles <= 0 || measurement.ActualTriangles >= measurement.InputTriangles)
         {
             throw new InvalidDataException($"{path}: invalid output triangle count for {measurement.Name}");
@@ -147,7 +154,8 @@ static double Median(double[] samples)
 sealed record Report(string Unity, string Burst, bool BurstEnabled, int Warmups, Measurement?[] Cases);
 
 sealed record Measurement(string Name, int MeshCount, int UnchangedMeshCount, int InputBlendShapes,
-    int InputBindPoses, int InputTriangles, int TargetTriangles, int ActualTriangles, double[] Milliseconds);
+    int InputBindPoses, int InputTriangles, int TargetTriangles, int ActualTriangles, double[] Milliseconds,
+    double SurfaceRms, double SampledSurfaceMax);
 
 [JsonSerializable(typeof(Report))]
 sealed partial class BenchmarkJsonContext : JsonSerializerContext;

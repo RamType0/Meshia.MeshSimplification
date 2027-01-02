@@ -1,6 +1,6 @@
 {
     "name": "Meshia.MeshSimplification.Performance.Tests",
-    "references": ["Meshia.MeshSimplification.Runtime", "Unity.Burst"],
+    "references": ["Meshia.MeshSimplification.Runtime", "Unity.Burst", "Unity.Mathematics"],
     "includePlatforms": ["Editor"],
     "optionalUnityReferences": ["TestAssemblies"]
 }

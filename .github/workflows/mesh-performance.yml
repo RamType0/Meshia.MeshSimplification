@@ -9,11 +9,14 @@ on:
         required: true
         type: string
   pull_request:
-    paths:
+    paths: &benchmark-paths
       - 'Runtime/**'
       - 'package.json'
       - '.github/benchmarks/mesh-simplification/**'
       - '.github/workflows/mesh-performance.yml'
+  push:
+    branches: [main]
+    paths: *benchmark-paths
 
 permissions:
   contents: read
@@ -23,7 +26,10 @@ jobs:
     name: Compare mesh performance on Unity ${{ matrix.unityVersion }}
     # The Unity license is unavailable to fork PRs. Do not use pull_request_target
     # to run candidate code with credentials from the base repository.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'push' && !github.event.repository.fork)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -48,7 +54,7 @@ jobs:
       - name: Checkout baseline
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || inputs.baseline_ref }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.before || inputs.baseline_ref }}
           path: baseline
           persist-credentials: false
           lfs: true
@@ -64,7 +70,8 @@ jobs:
             package="$project/Packages/com.ramtype0.meshia.mesh-simplification"
             mkdir -p "$package"
             tar --exclude='./.github' --exclude='./.git' -C "$variant" -cf - . | tar -C "$package" -xf -
-            cp "$BENCHMARK_PATH/MeshSimplificationPerformance.cs" "$BENCHMARK_PATH/Meshia.MeshSimplification.Performance.Tests.asmdef" "$project/Assets/MeshPerformance/"
+            cp "$BENCHMARK_PATH"/{MeshSimplificationPerformance,SurfaceError,SurfaceErrorTests}.cs \
+              "$BENCHMARK_PATH/Meshia.MeshSimplification.Performance.Tests.asmdef" "$project/Assets/MeshPerformance/"
             cp "$BENCHMARK_PATH/Akane.fbx" "$BENCHMARK_PATH/Akane.fbx.meta" "$project/Assets/MeshPerformance/"
             printf 'm_EditorVersion: %s\n' "$UNITY_VERSION" > "$project/ProjectSettings/ProjectVersion.txt"
             cat > "$project/Packages/manifest.json" <<'JSON'

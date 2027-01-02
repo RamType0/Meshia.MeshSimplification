@@ -6,7 +6,7 @@ The workflow runs a separate comparison for each editor in the repository Action
 
 On eligible same-repository PRs, the workflow compares the PR base SHA and the tested merge commit. You can also run the workflow manually against a baseline ref (default `main`); the selected workflow ref supplies the candidate. Use only trusted refs for manual runs. Unity credentials are not available to fork PRs, so those runs are skipped rather than using a privileged event to run their code.
 
-The job summary shows each median and the change in elapsed time; the artifact retains raw samples and Unity test output. The workflow does not impose a slowdown threshold. Use repeated baseline-versus-itself runs to estimate noise before drawing conclusions from small differences. Matching triangle counts are not a guarantee of matching mesh quality. Rendering quality is not measured. The avatar case measures simplification only, not the complete avatar processing pipeline.
+The job summary shows each median and the change in elapsed time; the artifact retains raw samples and Unity test output. The workflow does not impose a slowdown threshold. Use repeated baseline-versus-itself runs to estimate noise before drawing conclusions from small differences. Compare shape errors at similar output triangle counts; the workflow does not impose an error threshold. The avatar case measures simplification only, not the complete avatar processing pipeline.
 
 ## Akane fixture — CC0 1.0
 
@@ -15,4 +15,9 @@ The job summary shows each median and the change in elapsed time; the artifact r
 - `Akane.fbx.meta` retains the patch's Unity Humanoid mapping, clears external material references, and disables material and animation clip imports. No textures, shaders, SDKs, or distribution archives are staged. The FBX has no embedded texture images.
 - Both projects receive the same FBX and importer settings under `Assets/MeshPerformance/`. The `.github/` tree is excluded from the embedded Meshia package and release ZIP. The workflow does not download the fixture from BOOTH or upload it with the measurement artifacts. Meshia's MIT license is unchanged.
 
-The C# fixture records raw samples in JSON. `Compare.cs` runs as a .NET 10 file-based app and uses only the .NET standard libraries to validate the two reports and format the GitHub summary; it does not need to launch Unity again. The report does not measure geometric error (including RMS), deformation quality, or visual quality.
+The C# fixture records raw samples in JSON. `Compare.cs` runs as a .NET 10 file-based app and uses only the .NET standard libraries to validate the two reports and format the GitHub summary; it does not need to launch Unity again.
+## Surface error
+
+After the last timed sample, each mesh is compared with its own simplified output in mesh-local units. Each nondegenerate triangle contributes three deterministic interior samples, weighted by triangle area. Each sample is measured against the nearest point anywhere on the corresponding mesh's triangle surface, in both directions. RMS takes the square root of the mean of the two directional mean squared distances; each direction pools the area-weighted samples across all meshes in that workload. The sampled maximum is the largest observed distance in either direction, not an exact Hausdorff distance.
+
+These metrics measure undeformed geometry only, not UVs, shading, skinning, blend shapes, or rendering quality. The grid workloads use a different geometric scale from Akane; compare values within the same workload, not across workloads.
