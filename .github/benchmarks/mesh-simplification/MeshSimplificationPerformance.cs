@@ -48,10 +48,15 @@ namespace Meshia.MeshSimplification.Performance
         {
             bool burstEnabled = BurstCompiler.IsEnabled;
             Assert.That(burstEnabled, Is.True, "Burst must be enabled for this benchmark.");
+            // The compiler assembly does not necessarily map back to the registered Burst package.
+            string burstVersion = PackageInfo.GetAllRegisteredPackages()
+                .FirstOrDefault(package => package.name == "com.unity.burst")?.version;
+            Assert.That(burstVersion, Is.Not.Null.And.Not.Empty, "Could not determine the registered com.unity.burst package version.");
+
             var report = new Report
             {
                 unity = Application.unityVersion,
-                burst = PackageInfo.FindForAssembly(typeof(BurstCompiler).Assembly).version,
+                burst = burstVersion,
                 burstEnabled = burstEnabled,
                 warmups = WarmupCount,
                 cases = new[] { MeasureGrid(false), MeasureGrid(true), MeasureAkane() },
