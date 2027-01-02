@@ -92,3 +92,9 @@ msgstr "頂点カラーの Quadric 重み"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.tooltip"
 msgstr "縮約コストでの頂点カラー 1 成分あたりの重みです。0 の場合は従来の補間を使います。"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ScaleAttributeCostsByMeshBounds.label"
+msgstr "属性コストをメッシュサイズで補正"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ScaleAttributeCostsByMeshBounds.tooltip"
+msgstr "UV、頂点カラー、ボーンウェイト差のコストに、元のメッシュの境界ボックスの対角線長の二乗を掛けます。誤差予算の計算式は切り替えません。"

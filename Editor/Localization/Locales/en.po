@@ -94,3 +94,9 @@ msgstr "Color Quadric Weight"
 
 msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ColorQuadricWeight.tooltip"
 msgstr "Weight per vertex color component in the collapse cost. Zero keeps the existing interpolation."
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ScaleAttributeCostsByMeshBounds.label"
+msgstr "Scale Attribute Costs by Mesh Bounds"
+
+msgid "Meshia.MeshSimplification.MeshSimplifierOptions.ScaleAttributeCostsByMeshBounds.tooltip"
+msgstr "Scale UV, vertex color, and bone weight difference costs by the squared diagonal of the original mesh. This does not change the error budget formula."

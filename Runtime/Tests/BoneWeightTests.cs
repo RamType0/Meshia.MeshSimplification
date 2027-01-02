@@ -79,6 +79,36 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That(weights.ToArray(), Is.EqualTo(new[] { 0f, 0f, padding, padding }));
         }
 
+        [TestCase(false, 2f)]
+        [TestCase(true, 8f)]
+        public void CandidateUsesOptionalBoundsScalingForBoneWeights(bool scaleByBounds, float expectedCost)
+        {
+            using var positions = new NativeArray<float3>(2, Allocator.Temp);
+            using var quadrics = new NativeArray<ErrorQuadric>(2, Allocator.Temp);
+            using var border = new NativeBitArray(2, Allocator.Temp);
+            using var edges = new NativeArray<int2>(new[] { new int2(0, 1) }, Allocator.Temp);
+            using var indices = new NativeArray<uint>(new uint[] { 0, 1 }, Allocator.Temp);
+            using var weights = new NativeArray<float>(new[] { 1f, 1f }, Allocator.Temp);
+            using var candidates = new NativeArray<VertexMerge>(1, Allocator.Temp);
+            using var inputCostScale = new NativeReference<InputMeshCostScale>(
+                new InputMeshCostScale { DiagonalSquared = 4f, TriangleCount = 1 }, Allocator.Temp);
+            new ComputeMergesJob
+            {
+                VertexPositionBuffer = positions,
+                VertexErrorQuadrics = quadrics,
+                VertexIsBorderEdgeBits = border,
+                Edges = edges,
+                VertexBlendIndicesBuffer = indices,
+                VertexBlendWeightBuffer = weights,
+                BoneWeightDifferenceCost = 2f,
+                UnorderedDirtyVertexMerges = candidates,
+                InputCostScale = inputCostScale,
+                ScaleAttributeCostsByMeshBounds = scaleByBounds,
+            }.Execute(0);
+
+            Assert.That(candidates[0].Cost, Is.EqualTo(expectedCost));
+        }
+
         [Test]
         public void BoneWeightDifferenceAddsCostWithoutMovingTheMergePosition()
         {

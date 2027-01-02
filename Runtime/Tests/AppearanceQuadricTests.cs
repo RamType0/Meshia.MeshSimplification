@@ -56,8 +56,9 @@ namespace Meshia.MeshSimplification.Tests
             Assert.That((appearance[0] + appearance[1]).Predict(optimized), Is.EqualTo(-.25f).Within(1e-6f));
         }
 
-        [Test]
-        public void AppearanceJobUsesTheWeightOfEachEnabledUvChannel()
+        [TestCase(false, 1f)]
+        [TestCase(true, 4f)]
+        public void AppearanceJobUsesTheWeightOfEachEnabledUvChannel(bool scaleByBounds, float expectedMultiplier)
         {
             using var positions = new NativeArray<float3>(new[]
             {
@@ -69,6 +70,8 @@ namespace Meshia.MeshSimplification.Tests
             using var uv0 = new NativeArray<float4>(new[] { new float4(1f), new float4(1f), new float4(1f) }, Allocator.Temp);
             using var uv7 = new NativeArray<float4>(new[] { new float4(7f), new float4(7f), new float4(7f) }, Allocator.Temp);
             using var quadrics = new NativeArray<AppearanceQuadric>(3, Allocator.Temp);
+            using var inputCostScale = new NativeReference<InputMeshCostScale>(
+                new InputMeshCostScale { DiagonalSquared = 4f, TriangleCount = 1 }, Allocator.Temp);
             var dimensions = new FixedList64Bytes<int> { 0, 1, 0, 0, 0, 0, 0, 0, 2 };
             var weights = new FixedList64Bytes<float> { 0f, .25f, 0f, 0f, 0f, 0f, 0f, 0f, .75f };
             new ComputeAppearanceQuadricsJob
@@ -82,15 +85,51 @@ namespace Meshia.MeshSimplification.Tests
                 Dimensions = dimensions,
                 ComponentCount = 3,
                 ChannelWeights = weights,
+                InputCostScale = inputCostScale,
+                ScaleAttributeCostsByMeshBounds = scaleByBounds,
             }.Execute(0);
 
-            Assert.That(quadrics[0].Weight, Is.EqualTo(.25f));
+            Assert.That(quadrics[0].Weight, Is.EqualTo(.25f * expectedMultiplier));
             Assert.That(quadrics[0].Predict(float3.zero), Is.EqualTo(1f));
             for (int component = 1; component < 3; component++)
             {
-                Assert.That(quadrics[component].Weight, Is.EqualTo(.75f));
+                Assert.That(quadrics[component].Weight, Is.EqualTo(.75f * expectedMultiplier));
                 Assert.That(quadrics[component].Predict(float3.zero), Is.EqualTo(7f));
             }
+        }
+
+        [TestCase(1f, 5f)]
+        [TestCase(100f, 50000f)]
+        public void CostScaleUsesOnlyValidFacesAndScalesQuadratically(float scale, float expectedDiagonalSquared)
+        {
+            using var positions = new NativeArray<float3>(new[]
+            {
+                float3.zero, new float3(2f, 0f, 0f) * scale, new float3(0f, 1f, 0f) * scale,
+                new float3(1000f), new float3(-1000f), new float3(5000f),
+            }, Allocator.Temp);
+            using var triangles = new NativeArray<int3>(new[]
+            {
+                new int3(0, 1, 2), new int3(0, 3, 1), new int3(0, 4, 1),
+            }, Allocator.Temp);
+            var normal = new float3(0f, 0f, 1f);
+            using var normals = new NativeArray<float3>(new[] { normal, normal, float3.zero }, Allocator.Temp);
+            using var discarded = new NativeBitArray(3, Allocator.Temp);
+            discarded.Set(1, true);
+            using var result = new NativeReference<InputMeshCostScale>(Allocator.Temp);
+            new MeasureInputMeshCostScaleJob
+            {
+                Positions = positions,
+                Triangles = triangles,
+                TriangleNormals = normals,
+                DiscardedTriangles = discarded,
+                Result = result,
+            }.Execute();
+
+            Assert.That(result.Value.TriangleCount, Is.EqualTo(1));
+            Assert.That(result.Value.AttributeMultiplier, Is.EqualTo(expectedDiagonalSquared));
+            Assert.That(result.Value.ScaleErrorBudget(.25f), Is.EqualTo(.25f * expectedDiagonalSquared));
+            Assert.That(new InputMeshCostScale { DiagonalSquared = 5f, TriangleCount = 2 }.ScaleErrorBudget(.25f),
+                Is.EqualTo(2.5f));
         }
 
         static AppearanceQuadric Sample(float weight, float4 prediction) =>

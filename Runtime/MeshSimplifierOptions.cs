@@ -67,6 +67,8 @@ namespace Meshia.MeshSimplification
         /// <summary>Squared vertex color error multiplier per component, in geometry cost units. Zero disables it.</summary>
         [Min(0)]
         public float ColorQuadricWeight;
+        /// <summary>Scale UV, vertex color, and bone weight costs by the squared input mesh diagonal.</summary>
+        public bool ScaleAttributeCostsByMeshBounds;
         [Range(-1, 1)]
         public float MinNormalDot;
         public readonly override bool Equals(object obj)
@@ -89,13 +91,14 @@ namespace Meshia.MeshSimplification
                    UV6QuadricWeight.Equals(other.UV6QuadricWeight) &&
                    UV7QuadricWeight.Equals(other.UV7QuadricWeight) &&
                    ColorQuadricWeight.Equals(other.ColorQuadricWeight) &&
+                   ScaleAttributeCostsByMeshBounds == other.ScaleAttributeCostsByMeshBounds &&
                    MinNormalDot.Equals(other.MinNormalDot);
         }
 
         public readonly override int GetHashCode()
         {
             return HashCode.Combine(PreserveBorderEdges, MinNormalDot, BoneWeightDifferenceCost, StitchSeamEdges,
-                UseBarycentricCoordinateInterpolation, ColorQuadricWeight,
+                UseBarycentricCoordinateInterpolation, ColorQuadricWeight, ScaleAttributeCostsByMeshBounds,
                 HashCode.Combine(UV0QuadricWeight, UV1QuadricWeight, UV2QuadricWeight, UV3QuadricWeight,
                     UV4QuadricWeight, UV5QuadricWeight, UV6QuadricWeight, UV7QuadricWeight));
         }

@@ -26,6 +26,7 @@ namespace Meshia.MeshSimplification
         [ReadOnly]
         public NativeArray<AppearanceQuadric> AppearanceQuadrics;
         public int AppearanceComponentCount;
+        [ReadOnly] public NativeReference<InputMeshCostScale> InputCostScale;
         public MeshSimplifierOptions Options;
 
         readonly MergeFactory MergeFactory => new()
@@ -39,7 +40,8 @@ namespace Meshia.MeshSimplification
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
-            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost *
+                (Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f),
         };
 
         public void Execute()

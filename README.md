@@ -144,3 +144,14 @@ candidate ranking. Locked geometry retains the existing boundary handling;
 the ranking uses the free-attribute minimum for matched pairs. These options
 do not guarantee UV orientation or a bound on texel displacement. Normals,
 tangents, bone weights, and blend shape interpolation are unchanged.
+
+`ScaleAttributeCostsByMeshBounds` is off by default. When enabled, UV, vertex
+color, and bone weight difference coefficients are multiplied by the squared
+local-space bounding box diagonal measured once from the original valid
+triangles. Imported bounds and unreferenced vertices do not affect the scale.
+
+`ScaledTotalError` uses the squared diagonal and original valid triangle count
+as budget multipliers, replacing the previous original vertex count factor.
+This applies independently of the attribute-cost toggle and is a budget for
+summed collapse costs, not a bound on surface distance. `AbsoluteTotalError`
+continues to use the supplied budget as-is.

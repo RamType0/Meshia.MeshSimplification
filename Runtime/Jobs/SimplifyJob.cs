@@ -5,7 +5,6 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
-using Unity.Mathematics.Geometry;
 using Unity.Profiling;
 using UnityEngine;
 namespace Meshia.MeshSimplification
@@ -51,6 +50,7 @@ namespace Meshia.MeshSimplification
         public NativeParallelMultiHashMap<int, int> VertexMergeOpponentVertices;
         public NativeBitArray VertexIsBorderEdgeBits;
         public NativeMinPriorityQueue<VertexMerge> VertexMerges;
+        [ReadOnly] public NativeReference<InputMeshCostScale> InputCostScale;
         public MeshSimplifierOptions Options;
 
         public NativeBitArray DiscardedVertex;
@@ -77,7 +77,8 @@ namespace Meshia.MeshSimplification
             PreserveBorderEdgesBoneIndices = PreserveBorderEdgesBoneIndices,
             PreserveBorderEdges = Options.PreserveBorderEdges,
             VertexBlendWeightBuffer = VertexBlendWeightBuffer,
-            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost,
+            BoneWeightDifferenceCost = Options.BoneWeightDifferenceCost *
+                (Options.ScaleAttributeCostsByMeshBounds ? InputCostScale.Value.AttributeMultiplier : 1f),
         };
 
         public void Execute()
@@ -130,31 +131,7 @@ namespace Meshia.MeshSimplification
                         var maxTotalError = SimplificationTarget.Value;
                         if (SimplificationTarget.Kind == MeshSimplificationTargetKind.ScaledTotalError)
                         {
-                            var vertexPositions = Mesh.GetVertexPositions();
-
-                            MinMaxAABB bounds = new()
-                            {
-                                Max = float.NegativeInfinity,
-                                Min = float.PositiveInfinity,
-                            };
-
-                            for (int vertexIndex = 0; vertexIndex < vertexPositions.Length; vertexIndex++)
-                            {
-                                if (DiscardedVertex.IsSet(vertexIndex))
-                                {
-                                    continue;
-                                }
-                                bounds.Encapsulate(vertexPositions[vertexIndex]);
-                            }
-
-                            if (!bounds.IsValid)
-                            {
-                                return;
-                            }
-
-                            var boundsScale = math.lengthsq(bounds.Extents);
-                            var vertexCountScale = Mesh.vertexCount;
-                            maxTotalError = SimplificationTarget.Value * boundsScale * vertexCountScale;
+                            maxTotalError = InputCostScale.Value.ScaleErrorBudget(SimplificationTarget.Value);
                         }
 
                         if (HasGeometryState)
