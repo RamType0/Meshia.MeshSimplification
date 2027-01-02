@@ -126,10 +126,11 @@ jobs:
             project="unity-$variant"
             mkdir -p "$project"/{Assets/MeshPerformance,Packages,ProjectSettings}
             package="$project/Packages/com.ramtype0.meshia.mesh-simplification"
-            mkdir -p "$package"
+            mkdir -p "$package/Runtime/Jobs"
             tar --exclude='./.github' --exclude='./.git' -C "$variant" -cf - . | tar -C "$package" -xf -
             # Pin the same evaluator for both variants, including baselines predating the Runtime API.
-            cp "$HARNESS_ROOT"/Runtime/MeshSurfaceError.cs{,.meta} "$package/Runtime/"
+            cp "$HARNESS_ROOT"/Runtime/MeshSurfaceErrorMeasurer.cs{,.meta} "$package/Runtime/"
+            cp "$HARNESS_ROOT"/Runtime/Jobs/TriangleIndexReader.cs{,.meta} "$package/Runtime/Jobs/"
             cp "$benchmark_path/MeshSimplificationPerformance.cs" \
               "$benchmark_path/Meshia.MeshSimplification.Performance.Tests.asmdef" "$project/Assets/MeshPerformance/"
             cp "$benchmark_path/Akane.fbx" "$benchmark_path/Akane.fbx.meta" "$project/Assets/MeshPerformance/"

@@ -5,13 +5,12 @@ using Unity.Collections;
 using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
-using UnityEngine.Rendering;
 using static Unity.Mathematics.math;
 
 namespace Meshia.MeshSimplification
 {
     /// <summary>Estimates geometric distances between triangle mesh surfaces.</summary>
-    public struct MeshSurfaceError : INativeDisposable
+    public struct MeshSurfaceErrorMeasurer : INativeDisposable
     {
         private NativeList<Vector3> vertices;
         private NativeList<Triangle> sourceTriangles;
@@ -19,7 +18,7 @@ namespace Meshia.MeshSimplification
         private NativeList<Node> nodes;
 
         /// <summary>Allocates reusable working memory for the measurement jobs.</summary>
-        public MeshSurfaceError(AllocatorManager.AllocatorHandle allocator)
+        public MeshSurfaceErrorMeasurer(AllocatorManager.AllocatorHandle allocator)
         {
             vertices = new(allocator);
             sourceTriangles = new(allocator);
@@ -98,7 +97,7 @@ namespace Meshia.MeshSimplification
         /// <exception cref="ArgumentException">A mesh is unreadable, has no nondegenerate triangles, or has a non-finite vertex referenced by a triangle.</exception>
         public static Measurement Measure(Mesh source, Mesh destination)
         {
-            using var evaluator = new MeshSurfaceError(Allocator.TempJob);
+            using var evaluator = new MeshSurfaceErrorMeasurer(Allocator.TempJob);
             using var result = new NativeReference<Measurement>(Allocator.TempJob);
             return MeasurePair(source, destination, evaluator, result);
         }
@@ -131,7 +130,7 @@ namespace Meshia.MeshSimplification
                 throw new ArgumentException("The mesh lists must have the same length.", nameof(destinations));
             }
 
-            using var evaluator = new MeshSurfaceError(Allocator.TempJob);
+            using var evaluator = new MeshSurfaceErrorMeasurer(Allocator.TempJob);
             using var result = new NativeReference<Measurement>(Allocator.TempJob);
             var forward = new DirectedError();
             var reverse = new DirectedError();
@@ -148,7 +147,7 @@ namespace Meshia.MeshSimplification
         public static Measurement Measure(IReadOnlyList<Mesh> sources, IReadOnlyList<Mesh> destinations) =>
             MeasureBatch(sources, destinations);
 
-        private static Measurement MeasurePair(Mesh source, Mesh destination, MeshSurfaceError evaluator, NativeReference<Measurement> result)
+        private static Measurement MeasurePair(Mesh source, Mesh destination, MeshSurfaceErrorMeasurer evaluator, NativeReference<Measurement> result)
         {
             CheckReadable(source, nameof(source));
             CheckReadable(destination, nameof(destination));
@@ -212,9 +211,7 @@ namespace Meshia.MeshSimplification
             vertices.ResizeUninitialized(mesh.vertexCount);
             mesh.GetVertices(vertices.AsArray());
             var positions = vertices.AsArray();
-            bool shortIndices = mesh.indexFormat == IndexFormat.UInt16;
-            var indices16 = shortIndices ? mesh.GetIndexData<ushort>() : default;
-            var indices32 = shortIndices ? default : mesh.GetIndexData<int>();
+            var reader = new TriangleIndexReader(mesh);
             for (int subMesh = 0; subMesh < mesh.subMeshCount; subMesh++)
             {
                 var descriptor = mesh.GetSubMesh(subMesh);
@@ -225,10 +222,10 @@ namespace Meshia.MeshSimplification
                 int end = descriptor.indexStart + descriptor.indexCount;
                 for (int i = descriptor.indexStart; i + 2 < end; i += 3)
                 {
-                    int vertexBase = descriptor.baseVertex;
-                    int a = vertexBase + (shortIndices ? indices16[i] : indices32[i]);
-                    int b = vertexBase + (shortIndices ? indices16[i + 1] : indices32[i + 1]);
-                    int c = vertexBase + (shortIndices ? indices16[i + 2] : indices32[i + 2]);
+                    var indices = reader.Read(i, descriptor.baseVertex);
+                    int a = indices.x;
+                    int b = indices.y;
+                    int c = indices.z;
                     if ((uint)a >= (uint)positions.Length || (uint)b >= (uint)positions.Length || (uint)c >= (uint)positions.Length)
                     {
                         return false;
