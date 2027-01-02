@@ -3,9 +3,9 @@ using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace Meshia.MeshSimplification.Performance
+namespace Meshia.MeshSimplification.Tests
 {
-    public class SurfaceErrorTests
+    public class MeshSurfaceErrorTests
     {
         [Test]
         public void DifferentTriangulationsOfSameSurfaceHaveZeroError()
@@ -15,7 +15,7 @@ namespace Meshia.MeshSimplification.Performance
             var destination = new Mesh { vertices = corners, triangles = new[] { 0, 1, 3, 1, 2, 3 } };
             try
             {
-                var error = SurfaceError.Measure(new[] { source }, new[] { destination });
+                var error = MeshSurfaceError.Measure(source, destination);
                 Assert.That(error.Rms, Is.EqualTo(0).Within(1e-12));
                 Assert.That(error.SampledMax, Is.EqualTo(0).Within(1e-12));
             }
@@ -34,7 +34,7 @@ namespace Meshia.MeshSimplification.Performance
             var shiftedLarge = CreateTriangle(2, 2);
             try
             {
-                var error = SurfaceError.Measure(new[] { small, large }, new[] { small, shiftedLarge });
+                var error = MeshSurfaceError.Measure(new[] { small, large }, new[] { small, shiftedLarge });
                 Assert.That(error.Rms, Is.EqualTo(Math.Sqrt(16.0 / 5)).Within(1e-12));
                 Assert.That(error.SampledMax, Is.EqualTo(2).Within(1e-12));
             }
@@ -66,8 +66,8 @@ namespace Meshia.MeshSimplification.Performance
             var reduced = CreateTriangle(1, 0);
             try
             {
-                var forward = SurfaceError.Measure(new[] { full }, new[] { reduced });
-                var reverse = SurfaceError.Measure(new[] { reduced }, new[] { full });
+                var forward = MeshSurfaceError.Measure(new[] { full }, new[] { reduced });
+                var reverse = MeshSurfaceError.Measure(new[] { reduced }, new[] { full });
                 Assert.That(forward.Rms, Is.GreaterThan(0));
                 Assert.That(forward.Rms, Is.EqualTo(reverse.Rms).Within(1e-12));
                 Assert.That(forward.SampledMax, Is.EqualTo(Math.Sqrt(Math.Pow(23 + 2.0 / 3, 2) + 1.0 / 36)).Within(1e-12));
@@ -77,6 +77,43 @@ namespace Meshia.MeshSimplification.Performance
             {
                 Object.DestroyImmediate(full);
                 Object.DestroyImmediate(reduced);
+            }
+        }
+
+        [Test]
+        public void ParallelTrianglesReportTheirKnownOffset()
+        {
+            var source = CreateTriangle(1, 0);
+            var destination = CreateTriangle(1, 2);
+            try
+            {
+                var error = MeshSurfaceError.Measure(source, destination);
+                Assert.That(error.Rms, Is.EqualTo(2).Within(1e-12));
+                Assert.That(error.SampledMax, Is.EqualTo(2).Within(1e-12));
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                Object.DestroyImmediate(destination);
+            }
+        }
+
+        [Test]
+        public void InvalidInputsAreRejected()
+        {
+            var mesh = CreateTriangle(1, 0);
+            var empty = new Mesh();
+            try
+            {
+                Assert.Throws<ArgumentNullException>(() => MeshSurfaceError.Measure(null, mesh));
+                Assert.Throws<ArgumentException>(() => MeshSurfaceError.Measure(Array.Empty<Mesh>(), Array.Empty<Mesh>()));
+                Assert.Throws<ArgumentException>(() => MeshSurfaceError.Measure(new[] { mesh }, Array.Empty<Mesh>()));
+                Assert.Throws<ArgumentException>(() => MeshSurfaceError.Measure(mesh, empty));
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(empty);
             }
         }
 

@@ -48,6 +48,17 @@ MeshSimplifier.Simplify(originalMesh, target, options, simplifiedMesh);
 
 ```
 
+#### Measure surface error
+
+```csharp
+using Meshia.MeshSimplification;
+
+var error = MeshSurfaceError.Measure(originalMesh, simplifiedMesh);
+// error.Rms, error.SampledMax
+```
+
+Pass readable meshes in the same local coordinate system. The result is an area-weighted bidirectional RMS and a sampled maximum (not a guaranteed upper bound), in mesh-local units. Only triangle geometry is compared; transforms and deformation are not applied. For multiple pairs, pass two equally sized, nonempty lists in corresponding order.
+
 ## 日本語
 
 Unity、VRChat向けのメッシュ軽量化ツールです。
@@ -85,4 +96,13 @@ MeshSimplifier.Simplify(originalMesh, target, options, simplifiedMesh);
 
 ```
 
+#### 形状誤差を計測する
 
+```csharp
+using Meshia.MeshSimplification;
+
+var error = MeshSurfaceError.Measure(originalMesh, simplifiedMesh);
+// error.Rms, error.SampledMax
+```
+
+同じローカル座標系の読み取り可能なメッシュを渡します。結果は面積で重み付けした双方向RMSとサンプル最大誤差（真の最大値の上限ではありません）で、単位はメッシュのローカル座標と同じです。三角形の形状だけを比較し、Transformや変形は適用しません。複数ペアをまとめて計測する場合は、同じ件数の空でないリストを対応順に渡します。

@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Unity.Mathematics;
 using UnityEngine;
 using static Unity.Mathematics.math;
 
-namespace Meshia.MeshSimplification.Performance
+namespace Meshia.MeshSimplification
 {
-    internal static class SurfaceError
+    /// <summary>Estimates geometric distances between triangle mesh surfaces.</summary>
+    public static class MeshSurfaceError
     {
-        internal readonly struct Measurement
+        /// <summary>Bidirectional sampled surface distances in mesh-local units.</summary>
+        public readonly struct Measurement
         {
-            internal readonly double Rms;
-            internal readonly double SampledMax;
+            /// <summary>Square root of the mean of the two area-weighted directional mean squared distances.</summary>
+            public double Rms { get; }
+            /// <summary>Largest sampled distance in either direction, not an upper bound on the true maximum.</summary>
+            public double SampledMax { get; }
 
             internal Measurement(double rms, double sampledMax)
             {
@@ -21,25 +24,84 @@ namespace Meshia.MeshSimplification.Performance
             }
         }
 
-        /// <summary>Compares corresponding mesh surfaces in mesh-local coordinates, without posing or deformation.</summary>
-        internal static Measurement Measure(IReadOnlyList<Mesh> sources, IReadOnlyList<Mesh> destinations)
+        /// <summary>Compares two mesh surfaces in a shared mesh-local coordinate system.</summary>
+        /// <remarks>
+        /// Call on the Unity main thread with readable meshes. This method is synchronous and
+        /// allocates working memory. It does not modify the inputs or apply transforms, skinning,
+        /// or blend shapes. Three interior points per nondegenerate triangle are sampled.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">A mesh is null or destroyed.</exception>
+        /// <exception cref="ArgumentException">A mesh is unreadable, has no nondegenerate triangles, or has a non-finite vertex referenced by a triangle.</exception>
+        public static Measurement Measure(Mesh source, Mesh destination)
         {
+            var forward = new DirectedError();
+            var reverse = new DirectedError();
+            AccumulatePair(source, destination, ref forward, ref reverse);
+            return Finish(forward, reverse);
+        }
+
+        /// <summary>Compares corresponding mesh pairs by index and combines their surface errors.</summary>
+        /// <remarks>
+        /// Each pair must share its own mesh-local coordinate system and use the same units as
+        /// the other pairs. Distances are only measured within a pair. Triangle area is pooled
+        /// across pairs separately for each direction. See <see cref="Measure(Mesh, Mesh)"/> for
+        /// mesh requirements and sampling details.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">A list is null or a mesh is null or destroyed.</exception>
+        /// <exception cref="ArgumentException">The lists are empty or differ in length, or a mesh is invalid.</exception>
+        public static Measurement Measure(IReadOnlyList<Mesh> sources, IReadOnlyList<Mesh> destinations)
+        {
+            if (sources == null)
+            {
+                throw new ArgumentNullException(nameof(sources));
+            }
+            if (destinations == null)
+            {
+                throw new ArgumentNullException(nameof(destinations));
+            }
+            if (sources.Count == 0)
+            {
+                throw new ArgumentException("At least one mesh pair is required.", nameof(sources));
+            }
+            if (sources.Count != destinations.Count)
+            {
+                throw new ArgumentException("The mesh lists must have the same length.", nameof(destinations));
+            }
+
             var forward = new DirectedError();
             var reverse = new DirectedError();
             for (int i = 0; i < sources.Count; i++)
             {
-                var source = ReadTriangles(sources[i]);
-                var destination = ReadTriangles(destinations[i]);
-                Accumulate(source, destination, ref forward);
-                Accumulate(destination, source, ref reverse);
+                AccumulatePair(sources[i], destinations[i], ref forward, ref reverse);
             }
+            return Finish(forward, reverse);
+        }
+
+        private static void AccumulatePair(Mesh source, Mesh destination, ref DirectedError forward, ref DirectedError reverse)
+        {
+            var sourceTriangles = ReadTriangles(source, nameof(source));
+            var destinationTriangles = ReadTriangles(destination, nameof(destination));
+            Accumulate(sourceTriangles, destinationTriangles, ref forward);
+            Accumulate(destinationTriangles, sourceTriangles, ref reverse);
+        }
+
+        private static Measurement Finish(DirectedError forward, DirectedError reverse)
+        {
             double rms = sqrt((forward.WeightedSquaredError / forward.Area + reverse.WeightedSquaredError / reverse.Area) / 2);
             double sampledMax = sqrt(max(forward.MaxSquaredError, reverse.MaxSquaredError));
             return new Measurement(rms, sampledMax);
         }
 
-        private static Triangle[] ReadTriangles(Mesh mesh)
+        private static Triangle[] ReadTriangles(Mesh mesh, string parameterName)
         {
+            if (mesh == null)
+            {
+                throw new ArgumentNullException(parameterName);
+            }
+            if (!mesh.isReadable)
+            {
+                throw new ArgumentException($"{mesh.name}: mesh is not readable", parameterName);
+            }
             var vertices = mesh.vertices;
             var triangles = new List<Triangle>();
             for (int subMesh = 0; subMesh < mesh.subMeshCount; subMesh++)
@@ -58,13 +120,13 @@ namespace Meshia.MeshSimplification.Performance
                     }
                 }
             }
-            return triangles.Count > 0 ? triangles.ToArray() : throw new InvalidDataException($"{mesh.name}: no nondegenerate triangles");
+            return triangles.Count > 0 ? triangles.ToArray() : throw new ArgumentException($"{mesh.name}: no nondegenerate triangles", parameterName);
 
             double3 Position(int index)
             {
                 Vector3 vertex = vertices[index];
                 var position = new double3(vertex.x, vertex.y, vertex.z);
-                return all(isfinite(position)) ? position : throw new InvalidDataException($"{mesh.name}: nonfinite vertex {index}");
+                return all(isfinite(position)) ? position : throw new ArgumentException($"{mesh.name}: nonfinite vertex {index}", parameterName);
             }
         }
 
